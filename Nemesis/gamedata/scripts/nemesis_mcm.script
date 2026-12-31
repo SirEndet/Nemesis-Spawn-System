@@ -4,7 +4,7 @@ HEAD_CLR = { 255, 250, 150, 75 }
 
 local provider
 
-local PAGES = { "general", "nemesis_spawn", "nemesis_damage", "nemesis_boss", "nemesis_emission", "nemesis_returning", "nemesis_pressure", "nemesis_thunder_boss", "debug" }
+local PAGES = { "general", "nemesis_spawn", "nemesis_damage", "nemesis_boss", "nemesis_emission", "nemesis_returning", "nemesis_legend_powers", "nemesis_pressure", "nemesis_thunder_boss", "debug" }
 
 provider = function(name)
     local m = rawget(_G, name)
@@ -91,6 +91,156 @@ local function debug_page()
         } }
 end
 
+---------------------------------------------------------------------------
+-- The menu's layout (round 198, the owner's tree of 26 October 2026, from Codex's proposal)
+---------------------------------------------------------------------------
+
+LAYOUT = {
+    { id = "general", pages = {
+        { id = "difficulty", items = { "difficulty", "load_custom_backup" } },
+        { id = "audio", items = { "teleport_volume", "lightning_volume", "hd_icon" } },
+    } },
+    { id = "hunts", pages = {
+        { id = "timing", items = { "grace_period", "retreat_cooldown", "hunt_duration" } },
+        { id = "placement", items = { "spawn_dist_min", "spawn_dist_max" } },
+        { id = "squad", items = { "squad_w1", "squad_w2", "squad_w3", "squad_w4", "squad_w5", "named_chance",
+                                  "area_scaling", "monolith_hunters" } },
+    } },
+    { id = "hunters", pages = {
+        { id = "pursuit", items = { "last_known_chase", "follow_maps", "squad_tactics", "fight_range", "-", "#cloak", "hunter_cloak" } },
+        { id = "protection", items = { "accuracy_boost", "regular_dr", "named_dr", "max_damage_reduction", "-", "#armour",
+                                       "br_bonus", "pct_bonus", "-", "#bodies", "reserve_kills" } },
+        { id = "retreat", items = { "retreat_health", "retreat_to_cover" } },
+        { id = "escalation", items = { "esc_step", "esc_max", "reset_on_death" } },
+        { id = "engine_ai", items = { "exe_ai", "hunter_attack_pull", "boss_attack_pull" } },
+    } },
+    { id = "returning", pages = {
+        { id = "hunters", items = { "returning_enabled", "return_chance" } },
+        { id = "ranks", items = { "rank_driver", "rank_accuracy", "rank_vision", "rank_bursts" } },
+    } },
+
+    { id = "legends", items = { "#legend_arrival", "legend_chance", "legend_hours", "legend_lockout", "-",
+                                "#legend_powers", "legend_powers" } },
+    { id = "bosses", pages = {
+        { id = "shared", items = { "boss_dr", "boss_npc_damage", "boss_misses", "boss_stash" } },
+        { id = "standard", items = { "#names", "npc_name", "isg_boss_name", "army_boss_name", "-", "#appearance",
+                                     "boss_chance", "boss_min_day", "boss_escort", "boss_distortion" } },
+        { id = "emission", items = { "emission_enabled", "emission_name", "emission_chance", "emission_extra",
+                                     "emission_dr", "emission_npc_cut", "emission_horde", "emission_flank", "emission_psy" } },
+        { id = "thunder", items = { "thunder_enabled", "thunder_name", "thunder_chance", "thunder_gap_days", "thunder_dr",
+                                    "thunder_damage", "thunder_regen", "thunder_range", "thunder_npc_range", "thunder_npc_dr" } },
+    } },
+    { id = "eye", pages = {
+        { id = "signs", items = { "pressure_enabled", "signs_lead" } },
+        { id = "mark", items = { "mark_boss_kill", "mark_named_kill", "mark_squad_kill", "mark_retreat", "mark_sooner",
+                                 "mark_fade_hours", "mark_sleep_cut", "mark_antipsy_cut" } },
+        { id = "targeting", items = { "target_hunt", "target_retreat", "target_time_step", "target_step_hours", "target_cool_rate",
+                                      "target_travel_drop", "target_antipsy_drop", "target_sooner", "target_reach" } },
+    } },
+    { id = "atmosphere", items = { "#warnings", "warning_audio", "warning_pda", "warning_volume", "arrival_call_volume",
+                                   "arrival_ppe", "arrival_escalation", "arrival_max", "-", "#silence", "silence_before",
+                                   "silence_length", "-", "#presence", "heartbeat_volume", "heartbeat_top", "hum_volume" } },
+    { id = "compat", items = { "wd_malfunction", "wd_pda_messages" } },
+    { id = "debug", items = { "#debug", "debug_mode", "debug_logs", "force_next", "legend_power_debug", "-", "#tools", "reset_escalation_now",
+                              "prepare_uninstall", "-", "layout_note" } },
+}
+
+local menu_building = false
+local queued_lines = {}
+
+local function layout_log(...)
+    if menu_building then
+        queued_lines[#queued_lines + 1] = { ... }
+        return
+    end
+    if not (nemesis_utils and nemesis_utils.log_tag) then return end
+    for _, line in ipairs(queued_lines) do nemesis_utils.log_tag("MCM", unpack(line)) end
+    queued_lines = {}
+    if select("#", ...) > 0 then nemesis_utils.log_tag("MCM", ...) end
+end
+
+local function title_slide()
+    return { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_nemesis_title", size = {512, 50}, spacing = 20 }
+end
+
+local layout_note_text = nil
+
+local function layout_page(page_id, text_id, items, options, placed)
+    local gr = { title_slide() }
+    local lines = 0
+    for _, item in ipairs(items) do
+        if item == "-" then
+            lines = lines + 1
+            gr[#gr + 1] = { id = "line_" .. lines, type = "line" }
+        elseif string.sub(item, 1, 1) == "#" then
+            local head = string.sub(item, 2)
+            gr[#gr + 1] = { id = "head_" .. head, type = "title", text = "ui_mcm_nemesis_head_" .. head, align = "l", clr = HEAD_CLR }
+        elseif item == "layout_note" then
+            if layout_note_text then gr[#gr + 1] = { id = "layout_note", type = "desc", text = layout_note_text } end
+        elseif options[item] then
+            if placed[item] then
+                layout_log("!Nemesis ERROR: the menu option %s is placed twice; only its first place is kept.", item)
+            else
+                placed[item] = true
+                gr[#gr + 1] = options[item]
+            end
+        end
+    end
+
+    for _, o in ipairs(gr) do
+        if o.val then return { id = page_id, sh = true, text = text_id, gr = gr } end
+    end
+    return nil
+end
+
+local function layout_tabs(source_pages)
+    local options = {}
+    local order = {}
+    for _, page in ipairs(source_pages) do
+        for _, o in ipairs(page.gr) do
+            if o.val and not options[o.id] then
+                options[o.id] = o
+                order[#order + 1] = o.id
+            end
+        end
+    end
+    local tabs, place, placed = {}, {}, {}
+    for _, tab in ipairs(LAYOUT) do
+        local tab_text = "ui_mcm_nemesis_tab_" .. tab.id
+        if tab.items then
+            local page = layout_page(tab.id, tab_text, tab.items, options, placed)
+            if page then
+                tabs[#tabs + 1] = page
+                for _, o in ipairs(page.gr) do
+                    if o.val then place[o.id] = tab.id end
+                end
+            end
+        else
+            local pages_here = {}
+            for _, p in ipairs(tab.pages) do
+                local page = layout_page(p.id, "ui_mcm_nemesis_page_" .. tab.id .. "_" .. p.id, p.items, options, placed)
+                if page then
+                    pages_here[#pages_here + 1] = page
+                    for _, o in ipairs(page.gr) do
+                        if o.val then place[o.id] = tab.id .. "/" .. p.id end
+                    end
+                end
+            end
+            if #pages_here > 0 then tabs[#tabs + 1] = { id = tab.id, text = tab_text, gr = pages_here } end
+        end
+    end
+    local more = { title_slide() }
+    for _, id in ipairs(order) do
+        if not placed[id] then
+            layout_log("!Nemesis ERROR: the menu option %s has no place in the layout; it is shown on the last page.", id)
+            more[#more + 1] = options[id]
+            place[id] = "more"
+        end
+    end
+    if #more > 1 then tabs[#tabs + 1] = { id = "more", sh = true, text = "ui_mcm_nemesis_tab_more", gr = more } end
+    return tabs, place
+end
+
 local function pages()
     local out, missing = {}, false
     for _, name in ipairs(PAGES) do
@@ -116,16 +266,27 @@ local function options()
 
     pcall(function() own = nemesis_events and nemesis_events.ask("menu_page") end)
     if type(own) == "table" then return { id = "nemesis", gr = { own } } end
-    return { id = "nemesis", gr = (pages()) }
+    layout_note_text = layout_moved_note()
+    local tabs = layout_tabs((pages()))
+    return { id = "nemesis", gr = tabs }
 end
 
 function on_mcm_load()
     register_apply_handler()
-    build()
-    return options()
+    menu_building = true
+    local ok, tree = pcall(function()
+        build()
+        move_saved_settings()
+        return options()
+    end)
+    menu_building = false
+    if not ok then error(tree, 0) end
+    return tree
 end
 
 local PAGE_OF = {}
+local SOURCE_OF = {}
+local VAL_OF = {}
 local built = false
 
 function build()
@@ -133,9 +294,14 @@ function build()
     local list, missing = pages()
     for _, page in ipairs(list) do
         for _, o in ipairs(page.gr) do
-            if o.val then PAGE_OF[o.id] = page.id end
+            if o.val then
+                SOURCE_OF[o.id] = page.id
+                VAL_OF[o.id] = o.val
+            end
         end
     end
+    local _, place = layout_tabs(list)
+    for id, where in pairs(place) do PAGE_OF[id] = where end
     for _, name in ipairs(PAGES) do
         local m = provider(name)
         if m and type(m.mcm_presets) == "function" then
@@ -154,8 +320,65 @@ end
 
 function path(id)
     build()
+    move_one(id)
+    if queued_lines[1] and not menu_building then layout_log() end
     local page = PAGE_OF[id]
     return page and ("nemesis/" .. page .. "/" .. id) or ("nemesis/" .. id)
+end
+
+---------------------------------------------------------------------------
+-- The layout converter (round 198, owner: "Carry them over")
+---------------------------------------------------------------------------
+
+local MOVED_SECTION = "nemesis"
+local moved_checked = {}
+local moved_now = 0
+
+function move_one(id)
+    if moved_checked[id] then return false end
+    local source, place = SOURCE_OF[id], PAGE_OF[id]
+    if not (source and place) then return false end
+    moved_checked[id] = true
+    local from = "nemesis/" .. source .. "/" .. id
+    local to = "nemesis/" .. place .. "/" .. id
+    if from == to then return false end
+    local moved = false
+    pcall(function()
+
+        local v = axr_main.config:r_value("mcm", from, VAL_OF[id])
+        if v == nil then return end
+        axr_main.config:w_value("mcm", to, v)
+        axr_main.config:remove_line("mcm", from)
+        moved = true
+    end)
+    if moved then moved_now = moved_now + 1 end
+    return moved
+end
+
+function move_saved_settings()
+    local before = moved_now
+    for id in pairs(SOURCE_OF) do move_one(id) end
+    local n = moved_now - before
+    if n == 0 then return end
+    pcall(function()
+
+        local total = (tonumber(axr_main.config:r_value(MOVED_SECTION, "layout_moved", 2)) or 0) + n
+        axr_main.config:w_value(MOVED_SECTION, "layout_moved", total)
+        axr_main.config:w_value(MOVED_SECTION, "layout_moved_at", os.date("%Y-%m-%d"))
+        axr_main.config:save()
+    end)
+    layout_log("Nemesis: the new menu: %s saved settings carried over from their old places.", tostring(n))
+end
+
+function layout_moved_note()
+    local n, at = nil, nil
+    pcall(function()
+        n = tonumber(axr_main.config:r_value(MOVED_SECTION, "layout_moved", 2))
+        at = axr_main.config:r_value(MOVED_SECTION, "layout_moved_at", 0)
+    end)
+    if not n or n <= 0 then return nil end
+
+    return string.format(game.translate_string("ui_mcm_nemesis_layout_note"), tostring(n), tostring(at or "?"))
 end
 
 DIFFICULTY = { easy = {}, medium = {}, hard = {} }

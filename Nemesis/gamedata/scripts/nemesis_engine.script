@@ -104,6 +104,104 @@ end
 function flat_dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
 
 ---------------------------------------------------------------------------
+-- xlibs' cover and lane finders (round 213)
+---------------------------------------------------------------------------
+
+local FINDER_NAMES = {
+    good_cover = { "find_good_cover", "get_best_cover" },
+    any_cover = { "find_any_cover", "get_quick_cover" },
+    free_lane = { "find_free_lane" },
+}
+local finder_of = {}
+
+local function finder(job)
+    local found = finder_of[job]
+    if found ~= nil then return found end
+    found = false
+    for _, name in ipairs(FINDER_NAMES[job]) do
+        if not found and xcombat and xcombat[name] then found = xcombat[name] end
+    end
+    finder_of[job] = found
+    return found
+end
+
+local function find_with(job, ...)
+    local find = finder(job)
+    if not find then return nil end
+
+    local ran, vid = pcall(find, ...)
+    if not ran then return nil end
+    return vid
+end
+
+function good_cover(npc, threat_pos, opts)
+    return find_with("good_cover", npc, threat_pos, opts)
+end
+
+function any_cover(npc, threat_pos, opts)
+    return find_with("any_cover", npc, threat_pos, opts)
+end
+
+function free_lane(npc, dir, distance_m, arc_deg, max_spread_deg)
+    return find_with("free_lane", npc, dir, distance_m, arc_deg, max_spread_deg)
+end
+
+---------------------------------------------------------------------------
+-- xlibs' check for an enemy squad at a base (round 214)
+---------------------------------------------------------------------------
+
+local ENEMY_STATIONED = { enemy = true }
+
+local PLAIN_MUTANT_FACTION = "monster"
+
+local function enemy_by_creatures(smart_id, community)
+
+    if xsmart.has_creatures(smart_id, community, ENEMY_STATIONED) then return true end
+
+    for squad in xsmart.iterate_stationed_squads(smart_id) do
+
+        if squad.player_id == PLAIN_MUTANT_FACTION and game_relations.is_factions_enemies(community, squad.player_id) then return true end
+    end
+    return false
+end
+
+local base_check = nil
+local base_check_error_logged = false
+
+local function enemy_check()
+    if base_check ~= nil then return base_check end
+    base_check = false
+    if xsmart and xsmart.has_enemy_squad then
+        base_check = xsmart.has_enemy_squad
+    elseif xsmart and xsmart.has_creatures then
+        base_check = enemy_by_creatures
+    end
+    return base_check
+end
+
+function enemy_at_base(smart_id, community)
+    local check = enemy_check()
+    if not check then return nil end
+    local ran, hostile = pcall(check, smart_id, community)
+    if ran then return hostile and true or false end
+    if not base_check_error_logged then
+        base_check_error_logged = true
+        nemesis_utils.log_tag("ENGINE", "Nemesis: xlibs' check for an enemy squad at a base raised an error: %s", tostring(hostile))
+    end
+    return nil
+end
+
+function missing_finders()
+    local missing = {}
+    for job in pairs(FINDER_NAMES) do
+        if not finder(job) then missing[#missing + 1] = job end
+    end
+    if not enemy_check() then missing[#missing + 1] = "enemy_at_base" end
+    table.sort(missing)
+    return missing
+end
+
+---------------------------------------------------------------------------
 -- Files and ini sections
 ---------------------------------------------------------------------------
 
@@ -327,6 +425,13 @@ function drain_player_health(share)
     return ok
 end
 
+function add_player_radiation(amount)
+    local actor = db.actor
+    if not actor or not amount or amount <= 0 then return false end
+
+    return pcall(function() actor:change_radiation(amount) end)
+end
+
 function set_invulnerable(o, on)
     if not o then return false end
     if not ours(id_of(o)) then return refuse("set invulnerable", o) end
@@ -353,6 +458,22 @@ function set_rank(s, points)
     if not ours(id_of(s)) then return refuse("rank", s) end
 
     return pcall(function() s:set_rank(points) end)
+end
+
+function move_npc(o, pos)
+    if not (o and pos) then return false end
+    if not ours(id_of(o)) then return refuse("move", o) end
+
+    return pcall(function() o:set_npc_position(pos) end)
+end
+
+function player_psy_health()
+    local actor = db.actor
+    if not actor then return nil end
+    local value = nil
+
+    pcall(function() value = actor.psy_health end)
+    return type(value) == "number" and value or nil
 end
 
 local PLAYER_KEYS = { toolkit_reward_count = true, toolkit_reward_last = true }

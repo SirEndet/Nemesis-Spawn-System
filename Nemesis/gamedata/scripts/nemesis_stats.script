@@ -1,0 +1,208 @@
+-- Nemesis Stats: the mod's PDA page, Nemesis statistics (round 198, the owner's idea of 24 October
+
+local S = nemesis_state.S
+
+local function debug_line(...) nemesis_utils.log_tag("STATS", ...) end
+
+local SAVE_KEY = "nemesis_stats"
+local SAVE_VERSION = 1
+local TAB_CAPTION = "st_nemesis_pda_tab"
+local LAYOUT_FILE = "ui_nemesis_pda.xml"
+local METER_MAX = 100
+
+---------------------------------------------------------------------------
+-- The counts (saved)
+---------------------------------------------------------------------------
+
+local function blank() return { kills_regular = 0, kills_named = 0, kills_boss = 0, deaths = 0, hunts = 0 } end
+local counts = blank()
+
+local function on_member_died(id, record, by_you)
+    if not by_you or not record then return end
+    if id == S.boss_id then counts.kills_boss = counts.kills_boss + 1
+    elseif record.named then counts.kills_named = counts.kills_named + 1
+    else counts.kills_regular = counts.kills_regular + 1 end
+end
+
+local function on_hunt_ended()
+    local actor = db.actor
+
+    if actor and actor:alive() then counts.hunts = counts.hunts + 1 end
+end
+
+local function on_died_to_hunt()
+    counts.deaths = counts.deaths + 1
+    debug_line("Nemesis: this save learns of your death to a hunt (%s now).", tostring(counts.deaths))
+end
+
+local function on_saving(save_data)
+    if type(save_data) ~= "table" then return end
+    save_data[SAVE_KEY] = { v = SAVE_VERSION, kr = counts.kills_regular, kn = counts.kills_named, kb = counts.kills_boss,
+                            d = counts.deaths, h = counts.hunts }
+end
+
+local function on_loaded(save_data)
+    counts = blank()
+    local saved = type(save_data) == "table" and save_data[SAVE_KEY] or nil
+    if type(saved) ~= "table" then return end
+    counts.kills_regular = tonumber(saved.kr) or 0
+    counts.kills_named = tonumber(saved.kn) or 0
+    counts.kills_boss = tonumber(saved.kb) or 0
+    counts.deaths = tonumber(saved.d) or 0
+    counts.hunts = tonumber(saved.h) or 0
+end
+
+local function on_runtime_reset(loaded)
+    if not loaded then counts = blank() end
+end
+
+---------------------------------------------------------------------------
+-- The page
+---------------------------------------------------------------------------
+
+local function text(id)
+    local t = id
+
+    pcall(function() t = game.translate_string(id) end)
+    return t
+end
+
+local function meter(value)
+    if value == nil then return text("st_nemesis_pda_off") end
+    return string.format("%d / %d", math.floor(value + 0.5), METER_MAX)
+end
+
+local function returning_values()
+    local c = nil
+
+    pcall(function() c = nemesis_events.ask("returning_counts") end)
+    if type(c) ~= "table" then
+        local off = text("st_nemesis_pda_off")
+        return off, off, off
+    end
+    local waiting = string.format(text("st_nemesis_pda_waiting_fmt"), c.monolith or 0, c.isg or 0, c.army or 0)
+    return waiting, tostring(c.legends or 0), string.format("%d / %d", c.retired or 0, c.total or 0)
+end
+
+local function page_lines()
+    local mark, targeting = nil, nil
+    pcall(function() mark = nemesis_events.ask("mark_now") end)
+    pcall(function() targeting = nemesis_events.ask("targeting_now") end)
+    local waiting, legends, retired = returning_values()
+    return {
+        { head = "st_nemesis_pda_head_record" },
+        { label = "st_nemesis_pda_kills_regular", value = tostring(counts.kills_regular) },
+        { label = "st_nemesis_pda_kills_named", value = tostring(counts.kills_named) },
+        { label = "st_nemesis_pda_kills_boss", value = tostring(counts.kills_boss) },
+        { label = "st_nemesis_pda_deaths", value = tostring(counts.deaths) },
+        { label = "st_nemesis_pda_hunts", value = tostring(counts.hunts) },
+        { head = "st_nemesis_pda_head_pressure" },
+        { label = "st_nemesis_pda_escalation", value = tostring(S.cycle or 1) },
+        { label = "st_nemesis_pda_mark", value = meter(mark) },
+        { label = "st_nemesis_pda_targeting", value = meter(targeting) },
+        { head = "st_nemesis_pda_head_returning" },
+        { label = "st_nemesis_pda_waiting", value = waiting },
+        { label = "st_nemesis_pda_legends", value = legends },
+        { label = "st_nemesis_pda_retired", value = retired },
+    }
+end
+
+local FIRST_LINE_Y = 120
+local LINE_STEP = 26
+local HEAD_GAP = 10
+local LABEL_X, VALUE_X = 90, 440
+
+class "nemesis_pda_stats" (CUIScriptWnd)
+
+function nemesis_pda_stats:__init() super()
+    self:InitControls()
+end
+
+function nemesis_pda_stats:InitControls()
+
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile(LAYOUT_FILE)
+    xml:InitFrame("frame", self)
+    xml:InitStatic("caption", self)
+    self.statics = {}
+    local y = FIRST_LINE_Y
+    for index, line in ipairs(page_lines()) do
+        if line.head then
+            if index > 1 then y = y + HEAD_GAP end
+            local head = xml:InitStatic("head", self)
+            head:SetWndPos(vector2():set(LABEL_X, y))
+            head:TextControl():SetText(text(line.head))
+            self.statics[index] = { head = head }
+        else
+            local label = xml:InitStatic("label", self)
+            local value = xml:InitStatic("value", self)
+            label:SetWndPos(vector2():set(LABEL_X, y))
+            value:SetWndPos(vector2():set(VALUE_X, y))
+            label:TextControl():SetText(text(line.label))
+            self.statics[index] = { value = value }
+        end
+        y = y + LINE_STEP
+    end
+end
+
+function nemesis_pda_stats:Reset()
+    for index, line in ipairs(page_lines()) do
+        local s = self.statics[index]
+        if s and s.value and line.value then s.value:TextControl():SetText(line.value) end
+    end
+end
+
+local page = nil
+
+function get_ui()
+    local ok, err = pcall(function()
+        page = page or nemesis_pda_stats()
+        page:Reset()
+    end)
+    if not ok then
+        debug_line("!Nemesis ERROR: the PDA statistics page could not be shown (%s).", tostring(err))
+        return nil
+    end
+    return page
+end
+
+---------------------------------------------------------------------------
+-- The module
+---------------------------------------------------------------------------
+local TAB_REGISTRY = "pda_dynamic_tabs"
+local tab_id = nil
+
+local function register_tab()
+    if tab_id then return end
+
+    if not nemesis_engine.file_exists("$game_scripts$", TAB_REGISTRY .. ".script") then
+        debug_line("Nemesis: no PDA tab registry in these exes (%s.script): no statistics tab.", TAB_REGISTRY)
+        return
+    end
+    local ok, result = pcall(function()
+
+        return pda_dynamic_tabs.register(TAB_CAPTION, get_ui)
+    end)
+    if ok and result then
+        tab_id = result
+        debug_line("Nemesis: the statistics tab is on the PDA (%s).", tostring(tab_id))
+    else
+        debug_line("!Nemesis ERROR: the statistics tab could not be added to the PDA (%s).", tostring(result))
+    end
+end
+
+function on_game_start()
+    local name = "Nemesis Stats"
+
+    nemesis_events.on("member_died", name, on_member_died, 12)
+    nemesis_events.on("hunt_ended", name, on_hunt_ended)
+    nemesis_events.on("died_to_hunt", name, on_died_to_hunt)
+    nemesis_events.on("saving", name, on_saving)
+    nemesis_events.on("loaded", name, on_loaded)
+    nemesis_events.on("runtime_reset", name, on_runtime_reset)
+
+    RegisterScriptCallback("on_game_load", register_tab)
+    debug_line("Nemesis: Nemesis Stats is in (6 listeners, the PDA tab after the load).")
+end

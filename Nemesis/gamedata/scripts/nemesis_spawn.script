@@ -84,6 +84,12 @@ local base_cache, base_cache_level, base_cache_at = nil, nil, 0
 
 function forget_bases() base_cache, base_cache_level = nil, nil end
 
+local function has_base_flag(smart)
+
+    local flag = smart.props and smart.props.base
+    return flag ~= nil and flag > 0
+end
+
 local function base_smarts_on_level()
     if nemesis_mcm.get_bool("debug_mode", false) then
         if not base_bypass_logged then
@@ -108,8 +114,7 @@ local function base_smarts_on_level()
     if not ok or type(by_name) ~= "table" then return out end
     for _, smart in pairs(by_name) do
         local base = false
-
-        pcall(function() base = xsmart.is_base(smart) end)
+        pcall(function() base = has_base_flag(smart) end)
 
         if base and smart.position and nemesis_engine.same_level(smart, sim_actor) == true then
             local name = "?"
@@ -133,9 +138,9 @@ end
 local function friendly_base(b)
     local me = nemesis_utils.player_community()
     if not me or not b.id then return true end
-
-    local ok, hostile = pcall(xsmart.has_enemy_squad, b.id, me)
-    if ok and hostile then return false end
+    local hostile = nemesis_engine.enemy_at_base(b.id, me)
+    if hostile == nil then return true end
+    if hostile then return false end
     local stationed = false
     pcall(function()
 

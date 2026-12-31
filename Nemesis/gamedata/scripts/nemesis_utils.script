@@ -10,6 +10,7 @@ local important_at = {}
 local function stamp(tag, now) return "[" .. tag .. " " .. string.format("%.1f", now / 1000) .. "s] " end
 
 local LOG_FILE, LOG_MAX_BYTES = "nemesis.log", 5 * 1024 * 1024
+local PREVIOUS_LOG_FILE = "previous_nemesis.log"
 local LOG_QUEUE_MAX = 2000
 local file_log = nil
 local log_queue = {}
@@ -26,6 +27,27 @@ local function to_file(level, text)
     end
 end
 
+local function fresh_log()
+    local ok, err = pcall(function()
+        local path = nemesis_engine.full_path("$logs$", LOG_FILE)
+        if type(path) ~= "string" then error("no logs folder") end
+        local previous = nemesis_engine.full_path("$logs$", PREVIOUS_LOG_FILE)
+        local old = io.open(path, "rb")
+        if not old then return end
+        local text = old:read("*a") or ""
+        old:close()
+        local kept = io.open(previous, "wb")
+        if not kept then error("could not write " .. tostring(previous)) end
+        kept:write(text)
+        kept:close()
+        local empty = io.open(path, "w")
+        if not empty then error("could not empty " .. path) end
+        empty:close()
+    end)
+    if ok then return nil end
+    return tostring(err)
+end
+
 function log_ready()
     if file_log == nil then
         local ok, l = pcall(function()
@@ -33,6 +55,10 @@ function log_ready()
             return xlog.get_logger("NEMESIS", { outfile = LOG_FILE, level = "TRACE", stack_trace = false, max_file_size = LOG_MAX_BYTES })
         end)
         file_log = ok and type(l) == "table" and l or false
+        if file_log then
+            local failed = fresh_log()
+            if failed then to_file("error", "!Nemesis ERROR: the last game start's log could not be kept aside (" .. failed .. ").") end
+        end
     end
     local q = log_queue
     log_queue = {}

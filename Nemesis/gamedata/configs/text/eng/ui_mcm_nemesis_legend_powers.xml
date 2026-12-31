@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <!-- The Legend powers (nemesis_legend_powers, round 204): the module's own strings. -->
+    <string id="ui_mcm_nemesis_head_legend_arrival"><text>Arrival</text></string>
+    <string id="ui_mcm_nemesis_head_legend_powers"><text>Powers</text></string>
+    <string id="ui_mcm_nemesis_legend_powers"><text>Legend powers</text></string>
+    <string id="ui_mcm_nemesis_legend_powers_desc"><text>Each Legend gets one power when he becomes a Legend, and keeps it until he dies. Every power has its weakness: Regeneration (heals all the time, but less health), Berserker (more damage dealt and taken), Bulwark (less damage taken, much less dealt), a Psy or Radiation aura (hurts everyone he sees close by; walls stop it), Blink (once, at half health, he comes back from another side), Phantom (in a fight, every 15 s, he vanishes for 3 s and runs to another cover to fire from; he never shoots while invisible). His arrival message says he comes with new powers. Off: Legends come without powers. Default on.</text></string>
+
+    <string id="ui_mcm_nemesis_legend_power_debug"><text>Legend power (debug)</text></string>
+    <string id="ui_mcm_nemesis_legend_power_debug_desc"><text>For testing. Random: every Legend carries his own power, as in normal play. A power: every Legend who arrives carries that one instead, the Testing Legend too (Force the next hunt: A Legend). His own power is kept: set it back to Random and he carries his own again. It stays set until you change it. Default Random.</text></string>
+    <string id="ui_mcm_nemesis_lst_power_random"><text>Random</text></string>
+    <string id="ui_mcm_nemesis_lst_power_regeneration"><text>Regeneration</text></string>
+    <string id="ui_mcm_nemesis_lst_power_berserker"><text>Berserker</text></string>
+    <string id="ui_mcm_nemesis_lst_power_bulwark"><text>Bulwark</text></string>
+    <string id="ui_mcm_nemesis_lst_power_psy_aura"><text>Psy aura</text></string>
+    <string id="ui_mcm_nemesis_lst_power_radiation_aura"><text>Radiation aura</text></string>
+    <string id="ui_mcm_nemesis_lst_power_blink"><text>Blink</text></string>
+    <string id="ui_mcm_nemesis_lst_power_phantom"><text>Phantom</text></string>
+
+</string_table>

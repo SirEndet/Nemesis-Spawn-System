@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <!-- The Legend powers (nemesis_legend_powers, round 204): the module's own strings. -->
+    <string id="st_nemesis_legend_power_regeneration_1"><text>Теперь мои раны затягиваются сами.</text></string>
+    <string id="st_nemesis_legend_power_regeneration_2"><text>Режь сколько хочешь, %name%. Я срастаюсь.</text></string>
+    <string id="st_nemesis_legend_power_berserker_1"><text>Теперь я бью сильнее. Тебе бы тоже.</text></string>
+    <string id="st_nemesis_legend_power_berserker_2"><text>Больше никакой пощады, %name%. Ни с чьей стороны.</text></string>
+    <string id="st_nemesis_legend_power_bulwark_1"><text>Твои пули теперь почти меня не берут.</text></string>
+    <string id="st_nemesis_legend_power_bulwark_2"><text>Меня трудно сломать, %name%. Очень трудно.</text></string>
+    <string id="st_nemesis_legend_power_psy_aura_1"><text>Слышишь, %name%? Это я.</text></string>
+    <string id="st_nemesis_legend_power_psy_aura_2"><text>Подойди ко мне ближе, и твой разум сгорит.</text></string>
+    <string id="st_nemesis_legend_power_radiation_aura_1"><text>Теперь я несу в себе огонь Зоны. Держись подальше.</text></string>
+    <string id="st_nemesis_legend_power_radiation_aura_2"><text>Каждый шаг рядом со мной травит тебя, %name%.</text></string>
+    <string id="st_nemesis_legend_power_blink_1"><text>Ты не увидишь, откуда я приду.</text></string>
+    <string id="st_nemesis_legend_power_blink_2"><text>Загони меня в угол, %name%, и я окажусь у тебя за спиной.</text></string>
+
+    <string id="st_nemesis_legend_power_phantom_1"><text>Моргнёшь, %name%, и потеряешь меня.</text></string>
+    <string id="st_nemesis_legend_power_phantom_2"><text>Стреляй туда, где я был. Меня там уже не будет.</text></string>
+
+</string_table>

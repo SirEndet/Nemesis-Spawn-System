@@ -223,4 +223,39 @@
     <string id="ui_mcm_nemesis_army_boss_name"><text>Military boss name</text></string>
     <string id="ui_mcm_nemesis_army_boss_name_desc"><text>Name of the Military boss, their best officer, who hunts Monolith players (when the Military hunts them). Default: Taras Hrytsenko</text></string>
 
+    <!-- The menu's tabs and pages since 1.0.4 (round 198), and the note on the settings carried over. -->
+    <string id="ui_mcm_nemesis_tab_general"><text>General</text></string>
+    <string id="ui_mcm_nemesis_tab_hunts"><text>Hunts</text></string>
+    <string id="ui_mcm_nemesis_tab_hunters"><text>Hunters</text></string>
+    <string id="ui_mcm_nemesis_tab_returning"><text>The Returning</text></string>
+    <string id="ui_mcm_nemesis_tab_legends"><text>Legends</text></string>
+    <string id="ui_mcm_nemesis_tab_bosses"><text>Bosses</text></string>
+    <string id="ui_mcm_nemesis_tab_eye"><text>The Hunt's Eye</text></string>
+    <string id="ui_mcm_nemesis_tab_atmosphere"><text>Atmosphere</text></string>
+    <string id="ui_mcm_nemesis_tab_compat"><text>Compatibility</text></string>
+    <string id="ui_mcm_nemesis_tab_debug"><text>Debug &amp; tools</text></string>
+    <string id="ui_mcm_nemesis_tab_more"><text>More</text></string>
+    <string id="ui_mcm_nemesis_page_general_difficulty"><text>Difficulty &amp; backup</text></string>
+    <string id="ui_mcm_nemesis_page_general_audio"><text>Shared audio &amp; presentation</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_timing"><text>Timing</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_placement"><text>Spawn placement</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_squad"><text>Squad composition</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_pursuit"><text>Pursuit &amp; cloaking</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_protection"><text>Combat &amp; protection</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_retreat"><text>Retreat</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_escalation"><text>Escalation</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_engine_ai"><text>Engine AI</text></string>
+    <string id="ui_mcm_nemesis_page_returning_hunters"><text>Returning hunters</text></string>
+    <string id="ui_mcm_nemesis_page_returning_ranks"><text>Rank progression</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_shared"><text>Shared boss rules</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_standard"><text>Standard bosses</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_emission"><text>Emission boss</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_thunder"><text>Thunder Boss</text></string>
+    <string id="ui_mcm_nemesis_page_eye_signs"><text>Signs before the hunt</text></string>
+    <string id="ui_mcm_nemesis_page_eye_mark"><text>The Mark</text></string>
+    <string id="ui_mcm_nemesis_page_eye_targeting"><text>Targeted Ground</text></string>
+    <string id="ui_mcm_nemesis_head_cloak"><text>Cloak</text></string>
+    <string id="ui_mcm_nemesis_head_silence"><text>Silence before the warning</text></string>
+    <string id="ui_mcm_nemesis_head_presence"><text>Heartbeat and hum</text></string>
+    <string id="ui_mcm_nemesis_layout_note"><text>Settings carried over to the new menu: %s (%s).</text></string>
 </string_table>

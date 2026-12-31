@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <!-- The Legend powers (nemesis_legend_powers, round 204): the module's own strings. -->
+    <string id="st_nemesis_legend_power_regeneration_1"><text>My wounds close on their own now.</text></string>
+    <string id="st_nemesis_legend_power_regeneration_2"><text>Cut me all you like, %name%. I mend.</text></string>
+    <string id="st_nemesis_legend_power_berserker_1"><text>I hit harder now. So had you better.</text></string>
+    <string id="st_nemesis_legend_power_berserker_2"><text>No more holding back, %name%. On either side.</text></string>
+    <string id="st_nemesis_legend_power_bulwark_1"><text>Your bullets barely reach me now.</text></string>
+    <string id="st_nemesis_legend_power_bulwark_2"><text>I am hard to break, %name%. Very hard.</text></string>
+    <string id="st_nemesis_legend_power_psy_aura_1"><text>Can you hear it, %name%? That is me.</text></string>
+    <string id="st_nemesis_legend_power_psy_aura_2"><text>Stand close to me and your mind will burn.</text></string>
+    <string id="st_nemesis_legend_power_radiation_aura_1"><text>I carry the Zone's fire now. Keep your distance.</text></string>
+    <string id="st_nemesis_legend_power_radiation_aura_2"><text>Every step near me poisons you, %name%.</text></string>
+    <string id="st_nemesis_legend_power_blink_1"><text>You will not see where I come from.</text></string>
+    <string id="st_nemesis_legend_power_blink_2"><text>Corner me, %name%, and I will be behind you.</text></string>
+
+    <string id="st_nemesis_legend_power_phantom_1"><text>Blink and you will lose me, %name%.</text></string>
+    <string id="st_nemesis_legend_power_phantom_2"><text>Shoot where I was. I will be somewhere else.</text></string>
+
+</string_table>

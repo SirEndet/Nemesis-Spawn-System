@@ -162,6 +162,7 @@ function install(npc)
         if not done[pid] then
 
             local planner = manager:action(pid)
+
             if planner then
                 planner:add_precondition(world_property(CHASE_ID, false))
                 done[pid] = true
@@ -329,10 +330,8 @@ local function flank_vertex(npc, tpos, role)
     local ca, sa = math.cos(a), math.sin(a)
     local dir = vector()
     dir:set((dx * ca - dz * sa) / d, 0, (dx * sa + dz * ca) / d)
-    local vid = nil
 
-    pcall(function() vid = xcombat.find_free_lane(npc, dir, math.min(d * 0.5, 35), 10, 30) end)
-    return vid
+    return nemesis_engine.free_lane(npc, dir, math.min(d * 0.5, 35), 10, 30)
 end
 
 local function chase_target(npc, actor)

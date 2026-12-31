@@ -334,6 +334,16 @@ function on_game_start()
         nemesis_events.on(event, name, fn)
     end
     answer("hunt_wait_cut", hunt_wait_cut)
+
+    answer("mark_now", function()
+        if not (eye and enabled()) then return nil end
+        return eye.mark or 0
+    end)
+    answer("targeting_now", function()
+        if not (eye and enabled()) then return nil end
+        local map = current_map()
+        return targeting_of(map), map
+    end)
     answer("hold_hunt", hold_hunt)
     answer("spot_reach", spot_reach)
     listen("hunt_started", on_hunt_started)

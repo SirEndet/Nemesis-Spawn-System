@@ -229,6 +229,12 @@ local function on_member_added(id, named, name)
     set_cone(nemesis_state.member(id), h)
 end
 
+local function pick_power()
+    local power = nemesis_events.ask("legend_power_pick")
+    if type(power) == "string" and power ~= "" then return power end
+    return nil
+end
+
 local function on_broke_off(id, r, yours)
     if not yours or not (r and r.name) then return end
     local h = R.handed[r.name]
@@ -249,8 +255,10 @@ local function on_broke_off(id, r, yours)
         local _, i = find(R.roster, k)
         if i then table.remove(R.roster, i) end
         e.step = STEP_MAX
+
+        e.power = pick_power()
         R.pool[#R.pool + 1] = e
-        dbg("Nemesis: %s reached the top rank and waits as a Legend.", tostring(full_name(e)))
+        dbg("Nemesis: %s reached the top rank and waits as a Legend (power %s).", tostring(full_name(e)), tostring(e.power or "none"))
     else
         dbg("Nemesis: %s is kept for a later hunt (step %s, %s return(s)).", tostring(full_name(e)), tostring(e.step), tostring(e.returns))
     end
@@ -295,6 +303,8 @@ end
 ---------------------------------------------------------------------------
 
 local function make_legend(id)
+    local record = nemesis_state.member(id)
+    local handed = record and record.name and R.handed[record.name]
     S.boss_id = id
     S.boss_hunt = true
     S.last_boss_day = math.floor(nemesis_engine.game_seconds() / 86400)
@@ -304,6 +314,13 @@ local function make_legend(id)
     S.boss_look = nil
     S.dread_next = time_global() + 20000
     dbg("Nemesis: '%s' is the boss of this hunt: a Legend.", tostring(nemesis_state.name_of(id)))
+
+    local power = handed and handed.power
+    if not power and handed then
+        local waiting = find(R.pool, key(handed.fi, handed.li))
+        power = waiting and waiting.power
+    end
+    nemesis_events.emit("legend_power_on", id, power)
 end
 
 local function legend_may_come(now)
@@ -320,7 +337,10 @@ local function legend_may_come(now)
 end
 
 local function spawn_legend(e)
-    local h = { fi = e.fi, li = e.li, f = e.f, step = STEP_MAX, returns = e.returns, map = e.map, role = "legend", committed = true, test = e.test }
+
+    if e.test or not e.power then e.power = pick_power() end
+    local h = { fi = e.fi, li = e.li, f = e.f, step = STEP_MAX, returns = e.returns, map = e.map, role = "legend", committed = true, test = e.test,
+                power = e.power }
     local name = full_name(h)
     if not name then return false end
     R.handed[name] = h
@@ -335,6 +355,11 @@ local function spawn_legend(e)
     end
     nemesis_fx.play_retreat_fx(pos)
     local line = own_line("legend", 6, h)
+
+    local power_line = h.power and nemesis_events.ask("legend_power_line", h.power)
+    if line and type(power_line) == "string" and power_line ~= "" then
+        line = line .. " " .. nemesis_lines.fill_line(power_line, full_name(h))
+    end
     if line then nemesis_lines.boss_news(line) end
     return true
 end
@@ -372,7 +397,8 @@ local function legend_tick()
             return
         end
         dbg("Nemesis: Force the next hunt: no %s Legend is waiting; the Testing Legend comes instead.", tostring(faction))
-        if not spawn_legend({ test = true, f = faction, returns = 0 }) then dbg("Nemesis: Force the next hunt: no spot for the Legend yet.") end
+
+        if not spawn_legend({ test = true, f = faction, returns = STEP_MAX - 1 }) then dbg("Nemesis: Force the next hunt: no spot for the Legend yet.") end
         return
     end
     if now_one then
@@ -439,7 +465,7 @@ end
 local function pack(list)
     local out = {}
     for _, e in ipairs(list) do
-        out[#out + 1] = table.concat({ e.fi, e.li, e.f, e.step, e.returns, e.map or "", e.at or "" }, ",")
+        out[#out + 1] = table.concat({ e.fi, e.li, e.f, e.step, e.returns, e.map or "", e.at or "", e.power or "" }, ",")
     end
     return table.concat(out, "|")
 end
@@ -451,8 +477,11 @@ local function unpack_list(str)
         for v in string.gmatch(item .. ",", "([^,]*),") do p[#p + 1] = v end
         local fi, li, step, returns = tonumber(p[1]), tonumber(p[2]), tonumber(p[4]), tonumber(p[5])
         if fi and li and step and returns and (p[3] == "monolith" or p[3] == "isg" or p[3] == "army") then
+
+            local power = p[8]
+            if not (power and power:match("^[%a_]+$")) then power = nil end
             list[#list + 1] = { fi = fi, li = li, f = p[3], step = step, returns = returns,
-                                map = p[6] ~= "" and p[6] or nil, at = tonumber(p[7]) }
+                                map = p[6] ~= "" and p[6] or nil, at = tonumber(p[7]), power = power }
         end
     end
     return list
@@ -487,6 +516,7 @@ local function on_loaded(mdata)
         if (e.step or 1) + 1 >= STEP_MAX then
             table.remove(R.roster, index)
             e.step = STEP_MAX
+            e.power = e.power or pick_power()
             R.pool[#R.pool + 1] = e
         end
     end
@@ -626,6 +656,21 @@ function on_game_start()
         return nil
     end, 10)
     answer("menu_page", function() return last_page() end)
+
+    answer("leaves_body", function(id)
+        local record = id and nemesis_state.member(id)
+        local handed = record and record.name and R.handed[record.name]
+        if handed and handed.role == "legend" then return true end
+        return nil
+    end)
+
+    answer("returning_counts", function()
+        if not R then return nil end
+        local kept = { monolith = 0, isg = 0, army = 0 }
+        for _, e in ipairs(R.roster) do kept[e.f] = (kept[e.f] or 0) + 1 end
+        return { monolith = kept.monolith, isg = kept.isg, army = kept.army, legends = #R.pool,
+                 retired = R.retired_n or 0, total = names_total() }
+    end)
 
     answer("force", function(kind)
         if kind ~= "returner" and kind ~= "legend" and kind ~= "legend_roll" then return nil end

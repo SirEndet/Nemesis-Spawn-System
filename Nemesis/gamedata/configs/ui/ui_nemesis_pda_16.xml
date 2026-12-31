@@ -1,0 +1,23 @@
+<w>
+	<!-- Nemesis Spawn System: the PDA statistics page (nemesis_stats.script, round 198). Our own
+	     layout, with the game's own textures and fonts; the page's lines are placed by the script. -->
+	<frame x="28" y="41" width="764" height="490" stretch="1">
+		<texture>ui_inGame2_pda_buttons_background</texture>
+	</frame>
+
+	<caption x="90" y="70" width="640" height="30" stretch="1">
+		<text font="letterica18" align="l" x="0" y="5" r="220" g="220" b="220">st_nemesis_pda_title</text>
+	</caption>
+
+	<head x="0" y="0" width="640" height="24" stretch="1">
+		<text font="letterica18" align="l" x="0" y="2" r="255" g="250" b="150"></text>
+	</head>
+
+	<label x="0" y="0" width="340" height="24" stretch="1">
+		<text font="letterica16" align="l" x="12" y="3" r="170" g="170" b="170"></text>
+	</label>
+
+	<value x="0" y="0" width="300" height="24" stretch="1">
+		<text font="letterica16" align="l" x="0" y="3" r="230" g="230" b="230"></text>
+	</value>
+</w>

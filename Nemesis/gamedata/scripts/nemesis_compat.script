@@ -249,6 +249,16 @@ function register_post(name, fn)
     return false
 end
 
+function register_pre(name, fn)
+    if type(RegisterScriptCallbackPre) == "function" then
+
+        if pcall(RegisterScriptCallbackPre, name, fn) then return true end
+    end
+
+    RegisterScriptCallback(name, fn)
+    return false
+end
+
 local held = {}
 local hold_logged = false
 

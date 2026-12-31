@@ -29,7 +29,11 @@ function damage_mult(id, pct)
     local r = nemesis_state.member(id)
     local e = (r and not r.named) and 0 or nemesis_utils.escalation(S.cycle)
     local m = (1 - (pct or 0)) * (1 - type_dr(id, r)) * (1 - e)
-    return math.max(damage_floor(), math.min(1, m))
+    m = math.max(damage_floor(), math.min(1, m))
+
+    local scale = tonumber(nemesis_events.ask("damage_taken_scale", id))
+    if scale and scale ~= 1 then m = math.max(damage_floor(), m * scale) end
+    return m
 end
 
 function absorb(obj, r, prev, hp)
@@ -188,13 +192,25 @@ function forget_bullets() impact = {} end
 
 local function _draft_id(shit) return shit.draftsman and shit.draftsman:id() end
 
+local function is_aura_hit(shit)
+    local kind = nil
+    pcall(function() kind = shit.type end)
+
+    return kind ~= nil and (kind == hit.telepatic or kind == hit.radiation)
+end
+
+local function dealt_scale()
+    return tonumber(nemesis_events.ask("damage_dealt_scale", S.boss_id)) or 1
+end
+
 local function boss_npc_hit(shit)
     local ok, did = pcall(_draft_id, shit)
     if not (ok and did == S.boss_id) then return end
+    if is_aura_hit(shit) then return end
     local p = nemesis_mcm.get_number("boss_npc_damage", 200)
     if p < 100 then p = 100 end
     if p > 400 then p = 400 end
-    shit.power = (shit.power or 0) * p / 100
+    shit.power = (shit.power or 0) * p / 100 * dealt_scale()
 end
 
 ---------------------------------------------------------------------------
@@ -362,7 +378,15 @@ function on_before_hit(npc, shit, bone_id, flags)
 
     if nemesis_member.is_boss(id) then
         warn_boss_lethal(npc, r, shit and shit.power, bone_id)
-        mask_if_lethal(npc, r, shit, bone_id)
+
+        if nemesis_events.ask("leaves_body", id) then
+            local hp = tonumber(npc.health)
+            if r.cloak_vis and shit and hp and hp - worst_loss(shit.power, bone_id) <= 0 then
+                nemesis_fx.reveal(npc, r, time_global(), "a hit that may kill a Legend")
+            end
+        else
+            mask_if_lethal(npc, r, shit, bone_id)
+        end
         return
     end
     if would_floor(npc, shit and shit.power, bone_id) then
@@ -491,6 +515,8 @@ function on_actor_before_hit(shit, bone_id, flags)
     local from = nil
     pcall(function() from = shit.draftsman and shit.draftsman:id() end)
     if from ~= S.boss_id then return end
+
+    if is_aura_hit(shit) then return end
     local frame = time_global()
     if S.boss_hit_frame ~= frame then
         S.boss_hit_frame = frame
@@ -499,7 +525,11 @@ function on_actor_before_hit(shit, bone_id, flags)
     if math.max(S.boss_shots or 0, S.boss_hit_frames) <= boss_misses() then
         shit.power = 0
         if flags then flags.ret_value = false end
+        return
     end
+
+    local scale = dealt_scale()
+    if scale ~= 1 then shit.power = (shit.power or 0) * scale end
 end
 
 ---------------------------------------------------------------------------

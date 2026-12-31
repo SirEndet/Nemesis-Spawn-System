@@ -367,9 +367,24 @@ local function cloak(obj, r, distance_m)
     dbg("Nemesis: %s cloaks (he reappears within %s m).", r.name or "A hunter", tostring(r.reveal_m))
 end
 
+function module_cloak(obj, r)
+    if not (obj and r) then return false end
+    if r.cloak_vis then return true end
+    local vis = get_visual(obj)
+    if not vis or vis == "" or vis == INVISIBLE_VISUAL then return false end
+    r.cloak_vis = vis
+    if not make_invisible(obj) then
+        r.cloak_vis = nil
+        return false
+    end
+    dbg("Nemesis: %s vanishes (a module's cloak).", r.name or "A hunter")
+    return true
+end
+
 function cloak_update(obj, r, gt, actor)
     local id = r.id
     if not (r.named or id == S.boss_id) then return end
+    if nemesis_events.ask("holds_cloak", id) then return end
 
     local enabled
     if id == S.boss_id then enabled = not r.player_struck and not nemesis_events.ask("boss_no_cloak")
