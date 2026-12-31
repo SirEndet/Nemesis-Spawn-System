@@ -477,10 +477,30 @@ local function cloak(obj, r, distance_m)
 end
 
 
+-- Cloaks member obj for a module (the Legend's Phantom power, round 205): his model kept in
+-- r.cloak_vis and the invisible one on, with no reveal distance; the module that holds it
+-- (holds_cloak) reveals him itself (reveal). Returns true when he is invisible now.
+-- For: Phantom vanishes in the middle of a fight, where cloak_update would show him again at once.
+function module_cloak(obj, r)
+    if not (obj and r) then return false end
+    if r.cloak_vis then return true end
+    local vis = get_visual(obj)
+    if not vis or vis == "" or vis == INVISIBLE_VISUAL then return false end
+    r.cloak_vis = vis
+    if not make_invisible(obj) then
+        r.cloak_vis = nil
+        return false
+    end
+    dbg("Nemesis: %s vanishes (a module's cloak).", r.name or "A hunter")
+    return true
+end
+
 -- Every tick for each online named hunter (nemesis_core): cloak or reveal him by the rules above.
+-- A cloak a module holds (holds_cloak: the Legend's Phantom, round 205) is left to that module.
 function cloak_update(obj, r, gt, actor)
     local id = r.id
     if not (r.named or id == S.boss_id) then return end   -- regular squad members never cloak
+    if nemesis_events.ask("holds_cloak", id) then return end   -- ask: nemesis_events, the first module's answer, or nil
     -- The boss cloaks until you have shot him; after that he stays visible and fights to
     -- the death, as he has since round 66, so the body you earn is never one that teleports for being cloaked.
     local enabled

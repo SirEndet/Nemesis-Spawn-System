@@ -813,7 +813,13 @@ end
 -- Makes every planner of the chase's takeover list (combat, loot, help) and AlifeTactics'
 -- maneuvers (xgraft's takeover) wait on his cast, on his manager only (the lane rule), for each
 -- one not blocked yet. Run at the install and again at every cast: a combat scheme can bind to an
--- NPC after the install (xgraft.script 128-133: "re-run by the consumer at each seize").
+-- NPC after the install (xgraft.script 128-133: "re-run by the consumer at each seize"). The re-run
+-- only reaches an id the planner answered nil for: for an id he lacks, manager:action gives the
+-- action with the next higher id (problem_solver_inline.h 369-375), which gets the block, and the id
+-- is marked done. Checked in round 203: xgraft.TAKEOVER_ID without AlifeTactics grafted lands on the
+-- chase (it waits while he casts: harmless and wanted), or with no chase on him on the cast action,
+-- which already needs CAST true, so the "CAST false" is skipped (DevNotes findings,
+-- Research_PlannerBlocks_2026-10-28).
 local function apply_blocks(caster)
     local id = caster:id()
     local done = planners_held[id] or {}
@@ -1272,8 +1278,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: this script declares the Thunder Boss's page (round 165; more comes with his design)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages and saves every value
--- under "nemesis/thunder_boss/<id>". Labels and tooltips from ui_mcm_nemesis_thunder_boss.xml. In no
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/thunder_boss/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips from ui_mcm_nemesis_thunder_boss.xml. In no
 -- difficulty preset yet (a test page).
 function mcm_page()
     return { id = "thunder_boss", sh = true, text = "ui_mcm_nemesis_page_thunder_boss", gr = {

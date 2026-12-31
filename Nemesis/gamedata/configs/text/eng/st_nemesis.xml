@@ -255,4 +255,23 @@
     <string id="st_nemesis_rank_army_6"><text>Colonel</text></string>
     <string id="st_nemesis_boss_name_army"><text>Taras Hrytsenko</text></string>
 
+    <!-- The PDA statistics page (nemesis_stats.script, round 198). -->
+    <string id="st_nemesis_pda_tab"><text>Nemesis</text></string>
+    <string id="st_nemesis_pda_title"><text>Nemesis Spawn System: statistics</text></string>
+    <string id="st_nemesis_pda_head_record"><text>Your record</text></string>
+    <string id="st_nemesis_pda_kills_regular"><text>Hunt members killed</text></string>
+    <string id="st_nemesis_pda_kills_named"><text>Named hunters killed</text></string>
+    <string id="st_nemesis_pda_kills_boss"><text>Bosses killed</text></string>
+    <string id="st_nemesis_pda_deaths"><text>Your deaths to the hunts</text></string>
+    <string id="st_nemesis_pda_hunts"><text>Hunts survived</text></string>
+    <string id="st_nemesis_pda_head_pressure"><text>The pressure now</text></string>
+    <string id="st_nemesis_pda_escalation"><text>Escalation (hunt cycle)</text></string>
+    <string id="st_nemesis_pda_mark"><text>The Mark</text></string>
+    <string id="st_nemesis_pda_targeting"><text>Targeted Ground (this map)</text></string>
+    <string id="st_nemesis_pda_head_returning"><text>The Returning</text></string>
+    <string id="st_nemesis_pda_waiting"><text>Waiting to return</text></string>
+    <string id="st_nemesis_pda_waiting_fmt"><text>Monolith %d, UNISG %d, Military %d</text></string>
+    <string id="st_nemesis_pda_legends"><text>Legends waiting</text></string>
+    <string id="st_nemesis_pda_retired"><text>Names retired</text></string>
+    <string id="st_nemesis_pda_off"><text>off</text></string>
 </string_table>

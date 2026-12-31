@@ -6,25 +6,24 @@
 -- Uses: MCM's ui_mcm, Anomaly's axr_main.config, nemesis_engine (file_exists), nemesis_config
 -- (the backup), nemesis_utils (log_tag), and each page script's mcm_page and mcm_presets.
 --
--- Six pages under "Nemesis Spawn System" (named Nemesis Wave Spawn System before 1.0.3; round 98 layout, user design): General, Hunts,
--- Combat, Boss, Emission boss, Debug & tools. The Hunts page keeps the id "spawning" (its old
--- name), so its settings keep their saved values; a setting moved to another page starts from
--- its default once (user: no migration). MCM stores each value in
--- axr_options, section "mcm", under its path "nemesis/<page>/<id>" (ui_mcm.script: the ids of
--- the nested tables down to the option). Every option carries hint = "nemesis_<id>", so its
--- label and tooltip still come from the same strings as before (ui_mcm.script uses
--- "ui_mcm_" .. hint and "ui_mcm_" .. hint .. "_desc"):
+-- The menu under "Nemesis Spawn System" (named Nemesis Wave Spawn System before 1.0.3): its tabs
+-- and their pages are LAYOUT below (round 198, the owner's tree of 26 October 2026). MCM stores each
+-- value in axr_options, section "mcm", under its path "nemesis/<tab>/<page>/<id>" (or
+-- "nemesis/<tab>/<id>" on a one-page tab; ui_mcm.script: the ids of the nested tables down to the
+-- option). Every option carries hint = "nemesis_<id>", so its label and tooltip come from the
+-- same strings as before (ui_mcm.script uses "ui_mcm_" .. hint and "ui_mcm_" .. hint .. "_desc"):
 --   ui_mcm_nemesis_<id>        label
 --   ui_mcm_nemesis_<id>_desc   tooltip
---   ui_mcm_nemesis_page_<page> page name in the tree
--- The rest of the mod asks by id only; PAGE_OF maps an id to its page, built from the same
+-- The rest of the mod asks by id only; PAGE_OF maps an id to its place, built from the same
 -- table MCM reads, so the two cannot drift apart.
 --
--- Each page is declared by the script that owns it (round 122, the restructure's step 7). This
--- script keeps General (the difficulty, warnings, every sound, effects) and Debug & tools, and puts
--- the menu together from PAGES: the other scripts each define mcm_page() and mcm_presets(). A
--- script that is not installed has no page and no share of the presets (the emission boss has
--- been a module since round 115). The paths stay "nemesis/<page>/<id>", so every saved value keeps its place.
+-- Each option is declared by the script that owns it (round 122, the restructure's step 7): this
+-- script keeps the General and Debug & tools options, and the other scripts each define
+-- mcm_page() and mcm_presets(). A script that is not installed has no options and no share of the
+-- presets (the emission boss has been a module since round 115). Those declared pages (PAGES, the
+-- "source" pages) were the menu's pages up to 1.0.3, and their ids are where the values were saved
+-- then ("nemesis/<source page>/<id>"): the layout converter (move_saved_settings) carries each
+-- saved value from there to its place in the new menu, once.
 -- MCM value types (val): 0 = string, 1 = boolean, 2 = number.
 
 -- Section headings inside a page (MCM "line" and "title" support elements; they carry no value,
@@ -36,7 +35,7 @@ local provider                     -- below
 -- The menu's pages, in order. "general" and "debug" are this script's; every other entry is the
 -- script that declares that page (mcm_page, mcm_presets). A name here is only a place in the menu:
 -- nothing is called on a script that is not installed (round 122).
-local PAGES = { "general", "nemesis_spawn", "nemesis_damage", "nemesis_boss", "nemesis_emission", "nemesis_returning", "nemesis_pressure", "nemesis_thunder_boss", "debug" }
+local PAGES = { "general", "nemesis_spawn", "nemesis_damage", "nemesis_boss", "nemesis_emission", "nemesis_returning", "nemesis_legend_powers", "nemesis_pressure", "nemesis_thunder_boss", "debug" }
 
 -- A page's script, when it is installed and declares a page. Looked up without loading anything
 -- that is not there: a script already loaded, else one whose file exists (a global that does not
@@ -94,7 +93,8 @@ local function with_sound(items)
     return out
 end
 
--- This script's own pages.
+-- This script's own options, as two source pages (up to 1.0.3 they were the General and Debug &
+-- tools pages; LAYOUT places them now, and their headings here are no longer shown).
 local function general_page()
     return { id = "general", sh = true, text = "ui_mcm_nemesis_page_general", gr = with_sound({
             { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_nemesis_title", size = {512, 50}, spacing = 20 },
@@ -117,7 +117,7 @@ local function general_page()
         }) }
 end
 
--- The Debug & tools page: the debug boxes, Force the next hunt and the tools.
+-- The Debug & tools source page: the debug boxes, Force the next hunt and the tools.
 local function debug_page()
     return { id = "debug", sh = true, text = "ui_mcm_nemesis_page_debug", gr = {
             { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_nemesis_title", size = {512, 50}, spacing = 20 },
@@ -133,7 +133,177 @@ local function debug_page()
         } }
 end
 
--- Every page in PAGES order, and whether a loaded page script did not answer yet (mid-load).
+---------------------------------------------------------------------------
+-- The menu's layout (round 198, the owner's tree of 26 October 2026, from Codex's proposal)
+---------------------------------------------------------------------------
+-- Every page script still declares its own options (mcm_page, the "source" pages below); this
+-- table only says where each option is shown. Under "Nemesis Spawn System" come tabs, and in a tab
+-- either one page (items) or its pages (pages), MCM's three levels (ui_mcm.script 306-332: a tree
+-- without sh holds trees, one with sh = true is a page of options). An option is saved under its
+-- place, "nemesis/<tab>/<page>/<id>", or "nemesis/<tab>/<id>" on a one-page tab. An item "#x" is a
+-- heading (ui_mcm_nemesis_head_x), "-" a line. An option of a script that is not installed is
+-- left out, and so is a page left empty (the emission boss and the Thunder Boss are modules). An
+-- option no entry names goes on the last page, "More", with an error line, so none is ever lost.
+-- Names: ui_mcm_nemesis_tab_<tab> for a tab, ui_mcm_nemesis_page_<tab>_<page> for a page.
+LAYOUT = {
+    { id = "general", pages = {
+        { id = "difficulty", items = { "difficulty", "load_custom_backup" } },
+        { id = "audio", items = { "teleport_volume", "lightning_volume", "hd_icon" } },
+    } },
+    { id = "hunts", pages = {
+        { id = "timing", items = { "grace_period", "retreat_cooldown", "hunt_duration" } },
+        { id = "placement", items = { "spawn_dist_min", "spawn_dist_max" } },
+        { id = "squad", items = { "squad_w1", "squad_w2", "squad_w3", "squad_w4", "squad_w5", "named_chance",
+                                  "area_scaling", "monolith_hunters" } },
+    } },
+    { id = "hunters", pages = {
+        { id = "pursuit", items = { "last_known_chase", "follow_maps", "squad_tactics", "fight_range", "-", "#cloak", "hunter_cloak" } },
+        { id = "protection", items = { "accuracy_boost", "regular_dr", "named_dr", "max_damage_reduction", "-", "#armour",
+                                       "br_bonus", "pct_bonus", "-", "#bodies", "reserve_kills" } },
+        { id = "retreat", items = { "retreat_health", "retreat_to_cover" } },
+        { id = "escalation", items = { "esc_step", "esc_max", "reset_on_death" } },
+        { id = "engine_ai", items = { "exe_ai", "hunter_attack_pull", "boss_attack_pull" } },
+    } },
+    { id = "returning", pages = {
+        { id = "hunters", items = { "returning_enabled", "return_chance" } },
+        { id = "ranks", items = { "rank_driver", "rank_accuracy", "rank_vision", "rank_bursts" } },
+    } },
+    -- One page, two headings (owner, round 204): how a Legend comes, and his powers.
+    { id = "legends", items = { "#legend_arrival", "legend_chance", "legend_hours", "legend_lockout", "-",
+                                "#legend_powers", "legend_powers" } },
+    { id = "bosses", pages = {
+        { id = "shared", items = { "boss_dr", "boss_npc_damage", "boss_misses", "boss_stash" } },
+        { id = "standard", items = { "#names", "npc_name", "isg_boss_name", "army_boss_name", "-", "#appearance",
+                                     "boss_chance", "boss_min_day", "boss_escort", "boss_distortion" } },
+        { id = "emission", items = { "emission_enabled", "emission_name", "emission_chance", "emission_extra",
+                                     "emission_dr", "emission_npc_cut", "emission_horde", "emission_flank", "emission_psy" } },
+        { id = "thunder", items = { "thunder_enabled", "thunder_name", "thunder_chance", "thunder_gap_days", "thunder_dr",
+                                    "thunder_damage", "thunder_regen", "thunder_range", "thunder_npc_range", "thunder_npc_dr" } },
+    } },
+    { id = "eye", pages = {
+        { id = "signs", items = { "pressure_enabled", "signs_lead" } },
+        { id = "mark", items = { "mark_boss_kill", "mark_named_kill", "mark_squad_kill", "mark_retreat", "mark_sooner",
+                                 "mark_fade_hours", "mark_sleep_cut", "mark_antipsy_cut" } },
+        { id = "targeting", items = { "target_hunt", "target_retreat", "target_time_step", "target_step_hours", "target_cool_rate",
+                                      "target_travel_drop", "target_antipsy_drop", "target_sooner", "target_reach" } },
+    } },
+    { id = "atmosphere", items = { "#warnings", "warning_audio", "warning_pda", "warning_volume", "arrival_call_volume",
+                                   "arrival_ppe", "arrival_escalation", "arrival_max", "-", "#silence", "silence_before",
+                                   "silence_length", "-", "#presence", "heartbeat_volume", "heartbeat_top", "hum_volume" } },
+    { id = "compat", items = { "wd_malfunction", "wd_pda_messages" } },
+    { id = "debug", items = { "#debug", "debug_mode", "debug_logs", "force_next", "legend_power_debug", "-", "#tools", "reset_escalation_now",
+                              "prepare_uninstall", "-", "layout_note" } },
+}
+
+-- A log line tagged MCM (the file's own log is defined further down). While MCM builds its menu
+-- (on_mcm_load) the line waits in a queue: the logger asks for the Debug logs box, and MCM stops
+-- the game on any value read then ("ui_mcm.get() cannot be called during script load or
+-- on_mcm_load()", ui_mcm.script 706; round 199, the owner's play test of 198: the converter's line
+-- crashed the main menu). The queue is written out by the next line after the menu is built (path).
+local menu_building = false        -- runtime: true while on_mcm_load builds the menu
+local queued_lines = {}            -- runtime: the lines kept while the menu was built
+-- Writes the lines kept while the menu was built, then this one (none: only the kept ones).
+local function layout_log(...)
+    if menu_building then
+        queued_lines[#queued_lines + 1] = { ... }
+        return
+    end
+    if not (nemesis_utils and nemesis_utils.log_tag) then return end
+    for _, line in ipairs(queued_lines) do nemesis_utils.log_tag("MCM", unpack(line)) end   -- log_tag: nemesis_utils, a tagged log line
+    queued_lines = {}
+    if select("#", ...) > 0 then nemesis_utils.log_tag("MCM", ...) end
+end
+
+-- The title banner every page starts with.
+local function title_slide()
+    return { id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_nemesis_title", size = {512, 50}, spacing = 20 }
+end
+
+-- The one-line note on Debug & tools about the move to this layout (layout_moved_note, below).
+local layout_note_text = nil
+
+-- One page of the layout: its options in order, as MCM reads them. options: [id] = the option's
+-- table; placed: [id] = true once an option has its place (the check that each has one).
+local function layout_page(page_id, text_id, items, options, placed)
+    local gr = { title_slide() }
+    local lines = 0
+    for _, item in ipairs(items) do
+        if item == "-" then
+            lines = lines + 1
+            gr[#gr + 1] = { id = "line_" .. lines, type = "line" }
+        elseif string.sub(item, 1, 1) == "#" then
+            local head = string.sub(item, 2)
+            gr[#gr + 1] = { id = "head_" .. head, type = "title", text = "ui_mcm_nemesis_head_" .. head, align = "l", clr = HEAD_CLR }
+        elseif item == "layout_note" then
+            if layout_note_text then gr[#gr + 1] = { id = "layout_note", type = "desc", text = layout_note_text } end
+        elseif options[item] then
+            if placed[item] then
+                layout_log("!Nemesis ERROR: the menu option %s is placed twice; only its first place is kept.", item)
+            else
+                placed[item] = true
+                gr[#gr + 1] = options[item]
+            end
+        end
+    end
+    -- An empty page (its script not installed): only the banner and headings; left out.
+    for _, o in ipairs(gr) do
+        if o.val then return { id = page_id, sh = true, text = text_id, gr = gr } end
+    end
+    return nil
+end
+
+-- The menu's tabs from LAYOUT (above) and the source pages: { tabs, place }, where place[id] is
+-- an option's place under "nemesis" ("hunts/timing", or "legends" on a one-page tab). An option no
+-- entry names goes on a last page, "More" (with an error line).
+local function layout_tabs(source_pages)
+    local options = {}
+    local order = {}
+    for _, page in ipairs(source_pages) do
+        for _, o in ipairs(page.gr) do
+            if o.val and not options[o.id] then
+                options[o.id] = o
+                order[#order + 1] = o.id
+            end
+        end
+    end
+    local tabs, place, placed = {}, {}, {}
+    for _, tab in ipairs(LAYOUT) do
+        local tab_text = "ui_mcm_nemesis_tab_" .. tab.id
+        if tab.items then
+            local page = layout_page(tab.id, tab_text, tab.items, options, placed)
+            if page then
+                tabs[#tabs + 1] = page
+                for _, o in ipairs(page.gr) do
+                    if o.val then place[o.id] = tab.id end
+                end
+            end
+        else
+            local pages_here = {}
+            for _, p in ipairs(tab.pages) do
+                local page = layout_page(p.id, "ui_mcm_nemesis_page_" .. tab.id .. "_" .. p.id, p.items, options, placed)
+                if page then
+                    pages_here[#pages_here + 1] = page
+                    for _, o in ipairs(page.gr) do
+                        if o.val then place[o.id] = tab.id .. "/" .. p.id end
+                    end
+                end
+            end
+            if #pages_here > 0 then tabs[#tabs + 1] = { id = tab.id, text = tab_text, gr = pages_here } end
+        end
+    end
+    local more = { title_slide() }
+    for _, id in ipairs(order) do
+        if not placed[id] then
+            layout_log("!Nemesis ERROR: the menu option %s has no place in the layout; it is shown on the last page.", id)
+            more[#more + 1] = options[id]
+            place[id] = "more"
+        end
+    end
+    if #more > 1 then tabs[#tabs + 1] = { id = "more", sh = true, text = "ui_mcm_nemesis_tab_more", gr = more } end
+    return tabs, place
+end
+
+-- Every source page in PAGES order, and whether a loaded page script did not answer yet (mid-load).
 local function pages()
     local out, missing = {}, false
     for _, name in ipairs(PAGES) do
@@ -154,39 +324,57 @@ local function pages()
     return out, missing
 end
 
--- The menu tree MCM reads: the "nemesis" root holding the pages. A module may show one page of its
--- own instead (menu_page: The Returning's last page, once every hunter is dead; round 161). The
--- lookup of where each setting lives (build) always reads the full list, so nothing is lost.
+-- The menu tree MCM reads: the "nemesis" root holding the tabs (layout_tabs). A module may show
+-- one page of its own instead (menu_page: The Returning's last page once every hunter is dead;
+-- The Returning added it in round 161). The lookup of where each setting lives (build) always reads the full list, so
+-- nothing is lost.
 local function options()
     local own = nil
     -- ask: nemesis_events, the first module's answer, or nil
     pcall(function() own = nemesis_events and nemesis_events.ask("menu_page") end)
     if type(own) == "table" then return { id = "nemesis", gr = { own } } end
-    return { id = "nemesis", gr = (pages()) }
+    layout_note_text = layout_moved_note()   -- the note on Debug & tools
+    local tabs = layout_tabs((pages()))
+    return { id = "nemesis", gr = tabs }
 end
 
 -- MCM builds its menu (main menu or in game): from here on our apply handler is registered, so
 -- a difficulty picked in the main menu applies at once.
 function on_mcm_load()
     register_apply_handler()
-    build()
-    return options()
+    menu_building = true            -- no value may be read until the menu is built (layout_log)
+    local ok, tree = pcall(function()
+        build()
+        move_saved_settings()   -- before MCM reads a value from its new place
+        return options()
+    end)
+    menu_building = false
+    if not ok then error(tree, 0) end
+    return tree
 end
 
 -- [id] = page id, and the presets (DIFFICULTY, below), both filled from the pages the first time
 -- they are needed (not at load: the other scripts may not be loaded yet). Filled again until
 -- every installed page has answered.
 local PAGE_OF = {}
+local SOURCE_OF = {}               -- [id] = its source page: where the value was saved up to 1.0.3
+local VAL_OF = {}                  -- [id] = its MCM value type (val), to read an old value right
 local built = false
--- Fills PAGE_OF and DIFFICULTY from the pages (see above); asked again until every installed page answered.
+-- Fills PAGE_OF, SOURCE_OF and DIFFICULTY from the pages (see above); asked again until every
+-- installed page answered.
 function build()
     if built then return end
     local list, missing = pages()
     for _, page in ipairs(list) do
         for _, o in ipairs(page.gr) do
-            if o.val then PAGE_OF[o.id] = page.id end
+            if o.val then
+                SOURCE_OF[o.id] = page.id
+                VAL_OF[o.id] = o.val
+            end
         end
     end
+    local _, place = layout_tabs(list)
+    for id, where in pairs(place) do PAGE_OF[id] = where end
     for _, name in ipairs(PAGES) do
         local m = provider(name)
         if m and type(m.mcm_presets) == "function" then
@@ -206,8 +394,79 @@ end
 -- MCM path of a setting, e.g. "nemesis/boss/boss_chance".
 function path(id)
     build()
+    move_one(id)
+    if queued_lines[1] and not menu_building then layout_log() end   -- the lines kept while the menu was built
     local page = PAGE_OF[id]
     return page and ("nemesis/" .. page .. "/" .. id) or ("nemesis/" .. id)
+end
+
+---------------------------------------------------------------------------
+-- The layout converter (round 198, owner: "Carry them over")
+---------------------------------------------------------------------------
+-- Up to 1.0.3 a setting was saved under "nemesis/<source page>/<id>"; now under its place in
+-- LAYOUT. Each saved value is moved, once: read from its old key in axr_options (section "mcm"),
+-- written to its new key, and the old key removed, so the move can never run again and undo a
+-- change made in the new menu. A setting never saved has no old key and keeps its default. It
+-- runs from on_mcm_load for every option (before MCM shows or saves a value at its new place) and
+-- from path for each option the first time it is asked for (a read in game before the menu was
+-- built). MCM writes a default into an empty key the first time it reads it (ui_mcm.get,
+-- ui_mcm.script 705-756), so an old value always wins over one written that way. Not undone by
+-- going back to 1.0.3: there the moved settings show their defaults.
+-- Through: axr_main.config (Anomaly's ini_file_ex on axr_options): r_value, w_value, remove_line, save.
+-- The count and the date go into section "nemesis" (layout_moved, layout_moved_at), shown on Debug & tools.
+local MOVED_SECTION = "nemesis"
+local moved_checked = {}           -- [id] = true once its old key was looked at this session
+local moved_now = 0                -- moved this session, for the note and the log
+
+-- The move of option id's saved value, when it has an old key (see above). Returns true when moved.
+function move_one(id)
+    if moved_checked[id] then return false end
+    local source, place = SOURCE_OF[id], PAGE_OF[id]
+    if not (source and place) then return false end
+    moved_checked[id] = true
+    local from = "nemesis/" .. source .. "/" .. id
+    local to = "nemesis/" .. place .. "/" .. id
+    if from == to then return false end
+    local moved = false
+    pcall(function()
+        -- src: anomaly axr_main.script config (ini_file_ex) (r_value, w_value, remove_line)
+        local v = axr_main.config:r_value("mcm", from, VAL_OF[id])
+        if v == nil then return end
+        axr_main.config:w_value("mcm", to, v)
+        axr_main.config:remove_line("mcm", from)
+        moved = true
+    end)
+    if moved then moved_now = moved_now + 1 end
+    return moved
+end
+
+-- Every option's move (on_mcm_load), then one save and, when anything moved, the record and a line.
+function move_saved_settings()
+    local before = moved_now
+    for id in pairs(SOURCE_OF) do move_one(id) end
+    local n = moved_now - before
+    if n == 0 then return end
+    pcall(function()
+        -- src: anomaly axr_main.script config (ini_file_ex) (r_value, w_value, save)
+        local total = (tonumber(axr_main.config:r_value(MOVED_SECTION, "layout_moved", 2)) or 0) + n
+        axr_main.config:w_value(MOVED_SECTION, "layout_moved", total)
+        axr_main.config:w_value(MOVED_SECTION, "layout_moved_at", os.date("%Y-%m-%d"))
+        axr_main.config:save()
+    end)
+    layout_log("Nemesis: the new menu: %s saved settings carried over from their old places.", tostring(n))
+end
+
+-- The note on Debug & tools: how many settings were carried over to the new menu, and when; nil
+-- when none was (a new install).
+function layout_moved_note()
+    local n, at = nil, nil
+    pcall(function()
+        n = tonumber(axr_main.config:r_value(MOVED_SECTION, "layout_moved", 2))
+        at = axr_main.config:r_value(MOVED_SECTION, "layout_moved_at", 0)
+    end)
+    if not n or n <= 0 then return nil end
+    -- src: engine level_script.cpp (game.translate_string)
+    return string.format(game.translate_string("ui_mcm_nemesis_layout_note"), tostring(n), tostring(at or "?"))
 end
 
 ---------------------------------------------------------------------------

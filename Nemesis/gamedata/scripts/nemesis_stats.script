@@ -1,0 +1,252 @@
+-- Nemesis Stats: the mod's PDA page, Nemesis statistics (round 198, the owner's idea of 24 October
+-- 2026: "Make Nemesis its own PDA page for statistics on kills, deaths, how many waves survived,
+-- current escalation, current pressure on map, current Mark level etc.").
+-- The page, a tab of its own at the end of the PDA's strip (the owner: "we can just put ours last,
+-- it is a statistics page"), shows this save's record and the pressure now:
+--   Your record     hunt members you killed (regular, named, bosses: the boss, a Legend, the
+--                   emission boss and the Thunder Boss count as bosses), your deaths to the hunts,
+--                   and every hunt that ended while you were alive;
+--   The pressure    the escalation (the hunt cycle), the Mark and Targeted Ground on this map;
+--   The Returning   the hunters kept for a return per faction, the Legends waiting, the names retired.
+-- Per save (the owner): the counts live in the save. A death to a hunt is learned by the save you
+-- load after it (nemesis_guard's death record, the died_to_hunt event), as the halving is.
+-- The tab: the modded exes' own registry, pda_dynamic_tabs.register (xray-monolith PR #608, in the
+-- exes' scripts; the owner's OK of 26 October). It adds the tab to the strip of whatever PDA is
+-- installed, in that PDA's own look, and routes it to our page: no PDA file of the game or of
+-- another mod is overridden or patched, and no PDA function is wrapped here (the owner: "we gotta be
+-- EXTRA careful, there is tons of mods that alter the PDA pages"). The page's own layout is ours,
+-- configs/ui/ui_nemesis_pda.xml (and _16), with the game's own textures and fonts. Without the
+-- registry (exes older than 31 July 2026, below the mod's requirement) there is no tab.
+-- Used by: nobody by name (a module: on_game_start registers it); the PDA calls get_ui.
+-- Uses: nemesis_state (S), nemesis_events (its listeners; mark_now, targeting_now,
+-- returning_counts asked), nemesis_engine (file_exists), nemesis_utils (log_tag); the exes'
+-- pda_dynamic_tabs; the engine's UI (CUIScriptWnd, CScriptXmlInit, the statics' text).
+
+local S = nemesis_state.S
+
+-- Writes a [STATS] debug line, through nemesis_utils.log_tag (the tagged logger, Debug logs only).
+local function debug_line(...) nemesis_utils.log_tag("STATS", ...) end
+
+local SAVE_KEY = "nemesis_stats"
+local SAVE_VERSION = 1
+local TAB_CAPTION = "st_nemesis_pda_tab"   -- the tab's label (a string table text; also its icon's name)
+local LAYOUT_FILE = "ui_nemesis_pda.xml"   -- the page's layout (the engine takes the _16 one on a wide screen)
+local METER_MAX = 100                      -- the Mark and Targeted Ground, 0..100
+
+---------------------------------------------------------------------------
+-- The counts (saved)
+---------------------------------------------------------------------------
+-- This save's counts: kills (regular, named, boss), deaths, hunts. Saved under SAVE_KEY.
+local function blank() return { kills_regular = 0, kills_named = 0, kills_boss = 0, deaths = 0, hunts = 0 } end
+local counts = blank()
+
+-- A hunt member died (member_died, order 12: the boss is still the hunt's boss): yours counts.
+local function on_member_died(id, record, by_you)
+    if not by_you or not record then return end
+    if id == S.boss_id then counts.kills_boss = counts.kills_boss + 1
+    elseif record.named then counts.kills_named = counts.kills_named + 1
+    else counts.kills_regular = counts.kills_regular + 1 end
+end
+
+-- A hunt is over (hunt_ended): survived when you are alive (the owner: every hunt counts).
+local function on_hunt_ended()
+    local actor = db.actor
+    -- src: engine script_game_object_script2.cpp (alive)
+    if actor and actor:alive() then counts.hunts = counts.hunts + 1 end
+end
+
+-- A save from before your death to a hunt was loaded (died_to_hunt, nemesis_guard).
+local function on_died_to_hunt()
+    counts.deaths = counts.deaths + 1
+    debug_line("Nemesis: this save learns of your death to a hunt (%s now).", tostring(counts.deaths))
+end
+
+-- The saving listener: the counts, under SAVE_KEY.
+local function on_saving(save_data)
+    if type(save_data) ~= "table" then return end
+    save_data[SAVE_KEY] = { v = SAVE_VERSION, kr = counts.kills_regular, kn = counts.kills_named, kb = counts.kills_boss,
+                            d = counts.deaths, h = counts.hunts }
+end
+
+-- The loaded listener: the counts back (a save without the key starts at 0).
+local function on_loaded(save_data)
+    counts = blank()
+    local saved = type(save_data) == "table" and save_data[SAVE_KEY] or nil
+    if type(saved) ~= "table" then return end
+    counts.kills_regular = tonumber(saved.kr) or 0
+    counts.kills_named = tonumber(saved.kn) or 0
+    counts.kills_boss = tonumber(saved.kb) or 0
+    counts.deaths = tonumber(saved.d) or 0
+    counts.hunts = tonumber(saved.h) or 0
+end
+
+-- The first update of a new game (not a load: the counts came with the save) starts at 0.
+local function on_runtime_reset(loaded)
+    if not loaded then counts = blank() end
+end
+
+---------------------------------------------------------------------------
+-- The page
+---------------------------------------------------------------------------
+-- A string table's text (the engine's own translation).
+local function text(id)
+    local t = id
+    -- src: engine level_script.cpp (game.translate_string)
+    pcall(function() t = game.translate_string(id) end)
+    return t
+end
+
+-- "N / 100" for a meter, or the "off" text when its module is off or not installed.
+local function meter(value)
+    if value == nil then return text("st_nemesis_pda_off") end
+    return string.format("%d / %d", math.floor(value + 0.5), METER_MAX)
+end
+
+-- The Returning's three lines from its answer (returning_counts), or "off" for each.
+local function returning_values()
+    local c = nil
+    -- ask: nemesis_events, the first module's answer, or nil
+    pcall(function() c = nemesis_events.ask("returning_counts") end)
+    if type(c) ~= "table" then
+        local off = text("st_nemesis_pda_off")
+        return off, off, off
+    end
+    local waiting = string.format(text("st_nemesis_pda_waiting_fmt"), c.monolith or 0, c.isg or 0, c.army or 0)
+    return waiting, tostring(c.legends or 0), string.format("%d / %d", c.retired or 0, c.total or 0)
+end
+
+-- The page's lines in order: a heading, or a label and a function giving its value now.
+local function page_lines()
+    local mark, targeting = nil, nil
+    pcall(function() mark = nemesis_events.ask("mark_now") end)
+    pcall(function() targeting = nemesis_events.ask("targeting_now") end)
+    local waiting, legends, retired = returning_values()
+    return {
+        { head = "st_nemesis_pda_head_record" },
+        { label = "st_nemesis_pda_kills_regular", value = tostring(counts.kills_regular) },
+        { label = "st_nemesis_pda_kills_named", value = tostring(counts.kills_named) },
+        { label = "st_nemesis_pda_kills_boss", value = tostring(counts.kills_boss) },
+        { label = "st_nemesis_pda_deaths", value = tostring(counts.deaths) },
+        { label = "st_nemesis_pda_hunts", value = tostring(counts.hunts) },
+        { head = "st_nemesis_pda_head_pressure" },
+        { label = "st_nemesis_pda_escalation", value = tostring(S.cycle or 1) },
+        { label = "st_nemesis_pda_mark", value = meter(mark) },
+        { label = "st_nemesis_pda_targeting", value = meter(targeting) },
+        { head = "st_nemesis_pda_head_returning" },
+        { label = "st_nemesis_pda_waiting", value = waiting },
+        { label = "st_nemesis_pda_legends", value = legends },
+        { label = "st_nemesis_pda_retired", value = retired },
+    }
+end
+
+-- Where the lines start and how far apart they are, in the PDA's 1024 x 768 frame.
+local FIRST_LINE_Y = 120
+local LINE_STEP = 26
+local HEAD_GAP = 10               -- more room above a heading
+local LABEL_X, VALUE_X = 90, 440
+
+-- The page's window: our layout, a heading and the lines (CUIScriptWnd, as Anomaly's own PDA tabs).
+class "nemesis_pda_stats" (CUIScriptWnd)
+-- src: engine script_ui_wnd (CUIScriptWnd __init)
+function nemesis_pda_stats:__init() super()
+    self:InitControls()
+end
+
+-- The frame, the title, and one label and value static per line, placed from FIRST_LINE_Y down.
+function nemesis_pda_stats:InitControls()
+    -- src: engine (CUIWindow SetWndRect, Frect)
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    -- src: engine ScriptXMLInit.cpp (CScriptXmlInit, ParseFile, InitFrame, InitStatic)
+    local xml = CScriptXmlInit()
+    xml:ParseFile(LAYOUT_FILE)
+    xml:InitFrame("frame", self)
+    xml:InitStatic("caption", self)
+    self.statics = {}
+    local y = FIRST_LINE_Y
+    for index, line in ipairs(page_lines()) do
+        if line.head then
+            if index > 1 then y = y + HEAD_GAP end
+            local head = xml:InitStatic("head", self)
+            head:SetWndPos(vector2():set(LABEL_X, y))
+            head:TextControl():SetText(text(line.head))
+            self.statics[index] = { head = head }
+        else
+            local label = xml:InitStatic("label", self)
+            local value = xml:InitStatic("value", self)
+            label:SetWndPos(vector2():set(LABEL_X, y))
+            value:SetWndPos(vector2():set(VALUE_X, y))
+            label:TextControl():SetText(text(line.label))
+            self.statics[index] = { value = value }
+        end
+        y = y + LINE_STEP
+    end
+end
+
+-- Every value as it is now (each time the tab is opened).
+function nemesis_pda_stats:Reset()
+    for index, line in ipairs(page_lines()) do
+        local s = self.statics[index]
+        if s and s.value and line.value then s.value:TextControl():SetText(line.value) end
+    end
+end
+
+local page = nil
+-- The page for the PDA (pda_dynamic_tabs calls it when the tab is selected): made once, its values
+-- read again every time. A failure is logged and the PDA gets nothing (an empty page), never an error.
+function get_ui()
+    local ok, err = pcall(function()
+        page = page or nemesis_pda_stats()
+        page:Reset()
+    end)
+    if not ok then
+        debug_line("!Nemesis ERROR: the PDA statistics page could not be shown (%s).", tostring(err))
+        return nil
+    end
+    return page
+end
+
+---------------------------------------------------------------------------
+-- The module
+---------------------------------------------------------------------------
+local TAB_REGISTRY = "pda_dynamic_tabs"
+local tab_id = nil
+
+-- The tab, at the end of the strip (no anchor), once, when the exes have the registry. Its file is
+-- looked for first: a global that does not exist makes Anomaly try to load a script of that name.
+-- From on_game_load, when the game has finished loading (round 200, the owner's play test of 199:
+-- registered from on_game_start, during the load, the registry's rebuild of the strip asked for
+-- the PDA window before it existed, ActorMenu.get_pda_menu, and the engine crashed; Active Missions
+-- registers from on_game_load too).
+local function register_tab()
+    if tab_id then return end
+    -- file_exists: nemesis_engine, a file in one of the engine's roots, loose or archived
+    if not nemesis_engine.file_exists("$game_scripts$", TAB_REGISTRY .. ".script") then
+        debug_line("Nemesis: no PDA tab registry in these exes (%s.script): no statistics tab.", TAB_REGISTRY)
+        return
+    end
+    local ok, result = pcall(function()
+        -- src: exes pda_dynamic_tabs.script (register)
+        return pda_dynamic_tabs.register(TAB_CAPTION, get_ui)
+    end)
+    if ok and result then
+        tab_id = result
+        debug_line("Nemesis: the statistics tab is on the PDA (%s).", tostring(tab_id))
+    else
+        debug_line("!Nemesis ERROR: the statistics tab could not be added to the PDA (%s).", tostring(result))
+    end
+end
+
+-- The module (the module pattern since round 115): its listeners and the tab. Nothing calls it by name.
+function on_game_start()
+    local name = "Nemesis Stats"
+    -- on: nemesis_events, a listener to an event
+    nemesis_events.on("member_died", name, on_member_died, 12)   -- order 12: the boss is still the boss
+    nemesis_events.on("hunt_ended", name, on_hunt_ended)
+    nemesis_events.on("died_to_hunt", name, on_died_to_hunt)
+    nemesis_events.on("saving", name, on_saving)
+    nemesis_events.on("loaded", name, on_loaded)
+    nemesis_events.on("runtime_reset", name, on_runtime_reset)
+    -- src: anomaly _g.script (RegisterScriptCallback); axr_main's on_game_load, after a load
+    RegisterScriptCallback("on_game_load", register_tab)
+    debug_line("Nemesis: Nemesis Stats is in (6 listeners, the PDA tab after the load).")
+end

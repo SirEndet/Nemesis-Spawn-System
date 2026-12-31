@@ -369,6 +369,23 @@ function register_post(name, fn)
     return false
 end
 
+-- Registers fn for game callback name before every Normal subscriber (the Pre tier of the same
+-- exes); true when the Pre tier was used, otherwise a normal registration and false (older exes).
+-- Then: nemesis_core registers our hook on hits to you with it, so that hook runs first.
+-- For: GAMMA's actor damage balancer (Obrien's, grok_actor_damage_balancer 885-1022) works out the
+-- damage you take from the hit's power and takes your health itself; in the same tier the order is
+-- not fixed, so a change we made after it was lost: the boss's first misses and a Legend's share of
+-- his hits. Moved to the Pre tier on the owner's question (round 208).
+function register_pre(name, fn)
+    if type(RegisterScriptCallbackPre) == "function" then
+        -- src: exes _g_patches.script (RegisterScriptCallbackPre)
+        if pcall(RegisterScriptCallbackPre, name, fn) then return true end
+    end
+    -- src: anomaly _g.script (RegisterScriptCallback)
+    RegisterScriptCallback(name, fn)
+    return false
+end
+
 -- The engine's movement hold (xcombat.set_movement_hold): the mover stays in its stand branch,
 -- path kept. The caller owns clearing it: release_hold runs on every way out of the hunt.
 local held = {}                    -- [id] = true while we hold him

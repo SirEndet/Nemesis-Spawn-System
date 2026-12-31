@@ -255,4 +255,23 @@
     <string id="st_nemesis_rank_army_6"><text>Полковник</text></string>
     <string id="st_nemesis_boss_name_army"><text>Тарас Гриценко</text></string>
 
+    <!-- The PDA statistics page (nemesis_stats.script, round 198). -->
+    <string id="st_nemesis_pda_tab"><text>Nemesis</text></string>
+    <string id="st_nemesis_pda_title"><text>Nemesis Spawn System: статистика</text></string>
+    <string id="st_nemesis_pda_head_record"><text>Ваш счёт</text></string>
+    <string id="st_nemesis_pda_kills_regular"><text>Убито бойцов охоты</text></string>
+    <string id="st_nemesis_pda_kills_named"><text>Убито именных охотников</text></string>
+    <string id="st_nemesis_pda_kills_boss"><text>Убито боссов</text></string>
+    <string id="st_nemesis_pda_deaths"><text>Ваших смертей от охот</text></string>
+    <string id="st_nemesis_pda_hunts"><text>Пережито охот</text></string>
+    <string id="st_nemesis_pda_head_pressure"><text>Давление сейчас</text></string>
+    <string id="st_nemesis_pda_escalation"><text>Эскалация (цикл охот)</text></string>
+    <string id="st_nemesis_pda_mark"><text>Метка</text></string>
+    <string id="st_nemesis_pda_targeting"><text>Целевая территория (эта карта)</text></string>
+    <string id="st_nemesis_pda_head_returning"><text>Возвращение</text></string>
+    <string id="st_nemesis_pda_waiting"><text>Ждут возвращения</text></string>
+    <string id="st_nemesis_pda_waiting_fmt"><text>«Монолит» %d, ИИГ %d, военные %d</text></string>
+    <string id="st_nemesis_pda_legends"><text>Легенд ждёт</text></string>
+    <string id="st_nemesis_pda_retired"><text>Имён ушло навсегда</text></string>
+    <string id="st_nemesis_pda_off"><text>выключено</text></string>
 </string_table>

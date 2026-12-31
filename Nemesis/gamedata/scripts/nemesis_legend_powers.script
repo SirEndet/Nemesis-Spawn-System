@@ -1,0 +1,541 @@
+-- Nemesis Legend Powers: one power for each Legend, the mod's module for them (round 204, the
+-- owner's design of 28 October 2026). A Legend (The Returning's top rank, who comes for you alone
+-- as a boss) gets one power when he becomes a Legend, and keeps it until he dies. Every power has a
+-- weakness built in, so the numbers are fixed (owner: no sliders, decided case by case):
+--   Regeneration     heals 0.5 % of his health every second, always; but he has 20 % less health
+--   Berserker        deals 25 % more damage; but takes 25 % more
+--   Bulwark          takes 25 % less damage; but deals 40 % less
+--   Psy aura         every second, 2 % of your psy bar (never under 10 %), and a psy hit on enemy
+--                    NPCs, for everyone he sees within 20 m with no wall between
+--   Radiation aura   every second, 4 % radiation for everyone he sees within 20 m with no wall
+--                    between (it can kill you: anti-radiation items clear it, owner); on you it is
+--                    added straight to your radiation, past your suit (round 210)
+--   Blink            once, at half health, he vanishes and comes back 30-40 m from you on another side
+--   Phantom          in a fight, every 15 s after his last one ends, he vanishes for 3 s and runs to a
+--                    cover 8-20 m away, from which he fires (round 205); he never shoots while
+--                    invisible: the chase's run to cover holds every combat scheme of his
+-- Powers are effects only: no artefact is given or dropped (owner: no new source of artefacts).
+-- His arrival message says it ("I come with new powers": a line for his power after his own).
+-- Used by: nobody by name (a module: it registers itself in its own on_game_start, at the end of
+-- this file); nemesis_mcm finds its one option through its PAGES list.
+-- Uses: nemesis_state (S, the member records), nemesis_events (its answers and listeners),
+-- nemesis_core (add_job), nemesis_engine (objects, health, the move, vertices, the wall check,
+-- your psy health, Phantom's cover search), nemesis_compat (GAMMA's psy rework), nemesis_fx (the
+-- teleport burst, Phantom's cloak), nemesis_chase (Phantom's run to cover), nemesis_combat (whether
+-- he is fighting), xlibs
+-- xcombat (Phantom's cover claim and release),
+-- nemesis_lines (text), nemesis_utils (log_tag), nemesis_mcm (the switch); xlibs xcreature (who
+-- is never a target); the engine's hit object and game object reads.
+-- The Returning (nemesis_returning) keeps each Legend's power with his entry and announces it
+-- (legend_power_on); nemesis_damage asks for the shares a power changes (damage_taken_scale,
+-- damage_dealt_scale).
+-- src (plain reads used throughout this file): engine script_game_object_script2.cpp (id, position, health)
+
+local S = nemesis_state.S
+
+-- Writes a [POWERS] debug line, through nemesis_utils.log_tag (the tagged logger, Debug logs only).
+local function debug_line(...) nemesis_utils.log_tag("POWERS", ...) end
+
+local SAVE_KEY = "nemesis_legend_powers"
+local SAVE_VERSION = 1
+
+---------------------------------------------------------------------------
+-- The powers and their numbers (owner, 28 October 2026)
+---------------------------------------------------------------------------
+local POWER_REGENERATION = "regeneration"
+local POWER_BERSERKER = "berserker"
+local POWER_BULWARK = "bulwark"
+local POWER_PSY_AURA = "psy_aura"
+local POWER_RADIATION_AURA = "radiation_aura"
+local POWER_BLINK = "blink"
+local POWER_PHANTOM = "phantom"
+-- Every power, in the order they are rolled from (each equally likely).
+local POWER_LIST = { POWER_REGENERATION, POWER_BERSERKER, POWER_BULWARK, POWER_PSY_AURA, POWER_RADIATION_AURA, POWER_BLINK, POWER_PHANTOM }
+-- How many arrival lines each power has (st_nemesis_legend_power_<power>_<n>).
+local POWER_LINE_COUNT = 2
+
+local REGENERATION_PER_SECOND = 0.005     -- share of his full health healed each second
+local REGENERATION_TAKEN_SCALE = 1.25     -- his weakness: 1 / 0.8, the same as 20 % less health
+local BERSERKER_DEALT_SCALE = 1.25        -- 25 % more damage dealt
+local BERSERKER_TAKEN_SCALE = 1.25        -- and 25 % more taken
+local BULWARK_TAKEN_SCALE = 0.75          -- 25 % less damage taken
+local BULWARK_DEALT_SCALE = 0.60          -- and 40 % less dealt
+local AURA_RANGE_M = 20                   -- how far an aura reaches, in metres
+local EYE_HEIGHT_M = 1.5                  -- the wall check runs between eye heights, metres above the feet
+local PSY_AURA_PLAYER_PER_SECOND = 0.02   -- share of your psy bar taken each second
+local PSY_AURA_PLAYER_FLOOR = 0.10        -- the psy aura never takes your psy bar under this
+local PSY_AURA_NPC_POWER = 0.02           -- a psy (telepatic) hit's power on an enemy NPC, each second
+local RADIATION_AURA_POWER = 0.04         -- radiation each second: added to yours past your suit; a radiation hit on enemy NPCs
+local BLINK_AT_HEALTH = 0.5               -- he blinks once, when his health first drops to this
+local BLINK_MIN_M = 30                    -- he comes back at least this far from you, metres
+local BLINK_MAX_M = 40                    -- and at most this far
+local BLINK_MIN_TURN_DEG = 90             -- from at least this far round from where he stood, seen from you
+local BLINK_TRIES = 12                    -- spots tried before he gives up for this tick
+local PHANTOM_INVISIBLE_MS = 3000         -- how long Phantom stays invisible
+local PHANTOM_COOLDOWN_MS = 15000         -- from the end of one vanish to the next
+local PHANTOM_RUN_MORE_MS = 3000          -- visible again, he runs on to his cover at most this long, then fights where he is
+local PHANTOM_COVER_MIN_M = 8             -- his cover is at least this far from him, metres
+local PHANTOM_COVER_MAX_M = 20            -- and at most this far
+local PHANTOM_SEARCH_OFFSET_M = 14        -- the cover search starts this far to his side (the middle of 8-20 m)
+local PHANTOM_SEARCH_RADIUS_M = 6         -- and looks this far around that point
+local PHANTOM_THREAT_MAX_M = 200          -- his cover is at most this far from you (xlibs' own default is 30)
+local PHANTOM_CHEST_M = 1.3               -- standing chest height: the line from his cover to you is checked this high
+local TICK_MS = 1000                      -- the powers act once a second (Phantom checks every core tick)
+local LONGEST_STEP_S = 2                  -- a late tick (a load, a pause) never counts more than this
+
+-- The running Legend's power: { id = his id, power = its name, blinked = Blink used, next_at =
+-- time_global of the next step, last_at = of the last, phantom = Phantom's state }, or nil. Saved
+-- (id, power, blinked). Phantom's state (runtime: a load starts it ready): { running = in his
+-- vanish and run, cover = the vertex he runs to, visible_at = when he shows again, give_up_at =
+-- when the run ends wherever he is, ready_at = when the next vanish may start }.
+local active = nil
+
+---------------------------------------------------------------------------
+-- Settings
+---------------------------------------------------------------------------
+-- Whether Legends get powers (the Legends tab's switch, on by default).
+local function enabled() return nemesis_mcm.get_bool("legend_powers", true) end   -- get_bool: nemesis_mcm, a menu checkbox (cached)
+
+-- Whether power names a power of this module (a save from a later version may hold another).
+local function known_power(power)
+    for _, name in ipairs(POWER_LIST) do
+        if name == power then return true end
+    end
+    return false
+end
+
+-- Returns the power Debug & tools forces on every arriving Legend (Legend power (debug), round 206:
+-- for testing one power at a time), or nil for Random, the default. His saved power is not changed:
+-- it is read only where he arrives and speaks, never in the roll (round 207).
+local function debug_power()
+    local pick = nemesis_mcm.get_string("legend_power_debug", "random")   -- get_string: nemesis_mcm, a menu list's value
+    if known_power(pick) then return pick end
+    return nil
+end
+
+-- Returns the running Legend's power when it is his (id) and powers are on, else nil.
+local function power_of(id)
+    if not (active and id ~= nil and active.id == id and enabled()) then return nil end
+    return active.power
+end
+
+---------------------------------------------------------------------------
+-- The shares a power changes (nemesis_damage asks)
+---------------------------------------------------------------------------
+-- Returns the multiplier on the damage member id takes: Regeneration and Berserker more, Bulwark
+-- less; nil for anyone without a power (the next answer is asked).
+local function taken_scale(id)
+    local power = power_of(id)
+    if power == POWER_REGENERATION then return REGENERATION_TAKEN_SCALE end
+    if power == POWER_BERSERKER then return BERSERKER_TAKEN_SCALE end
+    if power == POWER_BULWARK then return BULWARK_TAKEN_SCALE end
+    return nil
+end
+
+-- Returns the multiplier on the damage the boss id deals: Berserker more, Bulwark less; nil for
+-- anyone without such a power.
+local function dealt_scale(id)
+    local power = power_of(id)
+    if power == POWER_BERSERKER then return BERSERKER_DEALT_SCALE end
+    if power == POWER_BULWARK then return BULWARK_DEALT_SCALE end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- Who an aura reaches
+---------------------------------------------------------------------------
+-- Whether target is within AURA_RANGE_M of legend, seen by him, with no wall between their eyes.
+-- Through: the engine's see (his visual memory), nemesis_engine.line_blocked (xlibs' static ray).
+local function in_aura(legend, target)
+    local reached = false
+    pcall(function()
+        local from, to = legend:position(), target:position()
+        if from:distance_to(to) > AURA_RANGE_M then return end
+        -- src: engine script_game_object_script2.cpp (see)
+        if not legend:see(target) then return end
+        -- line_blocked: nemesis_engine, true when walls stand between the two points
+        reached = nemesis_engine.line_blocked(from, to, EYE_HEIGHT_M) ~= true
+    end)
+    return reached
+end
+
+-- Whether NPC other is an enemy an aura may hit: alive, a stalker or a mutant, none of ours, no
+-- story NPC, companion or trader (xlibs), and an enemy of the legend's either way round (the
+-- Thunder Boss's rule, strikable).
+local function aura_target(legend, other)
+    local fits = false
+    pcall(function()
+        if other:id() == 0 or other:id() == legend:id() then return end
+        if nemesis_state.member(other:id()) then return end   -- member: nemesis_state, one of ours is never a target
+        -- Only creatures: asking a zone or a bolt alive() raises an engine error line.
+        -- is_stalker, is_mutant, alive: nemesis_engine, class and life reads
+        if not (nemesis_engine.is_stalker(other) or nemesis_engine.is_mutant(other)) or not nemesis_engine.alive(other) then return end
+        -- src: xlibs xcreature.script (xcreature.is_unscriptable, xcreature.is_trader)
+        if xcreature.is_unscriptable(other) == true or xcreature.is_trader(other) == true then return end
+        -- src: engine script_game_object_script2.cpp (relation)
+        fits = legend:relation(other) == game_object.enemy or other:relation(legend) == game_object.enemy
+    end)
+    return fits and in_aura(legend, other)
+end
+
+-- Hits target with a hit of kind (hit.telepatic or hit.radiation) and power, dealt by legend.
+local function aura_hit(legend, target, kind, power)
+    pcall(function()
+        -- src: engine script_hit_script.cpp (hit)
+        local blow = hit()
+        blow.type = kind
+        blow.power = power
+        blow.impulse = 0
+        blow.draftsman = legend
+        blow.direction = vector():set(0, -1, 0)
+        -- src: engine script_game_object_script2.cpp (hit)
+        target:hit(blow)
+    end)
+end
+
+-- Every enemy NPC in legend's aura (aura_target), gathered first and hit afterwards, so no hit is
+-- dealt while the engine walks its list.
+local function npcs_in_aura(legend)
+    local found = {}
+    pcall(function()
+        -- src: engine level_script.cpp (level.iterate_nearest)
+        level.iterate_nearest(legend:position(), AURA_RANGE_M, function(other)
+            if other and aura_target(legend, other) then found[#found + 1] = other end
+        end)
+    end)
+    return found
+end
+
+---------------------------------------------------------------------------
+-- Each power's second
+---------------------------------------------------------------------------
+-- Regeneration: seconds' worth of healing, never above full health.
+local function regenerate(legend, seconds)
+    local health = legend.health
+    if health >= 1 then return end
+    nemesis_engine.set_health(legend, math.min(1, health + REGENERATION_PER_SECOND * seconds))   -- set_health: nemesis_engine, health on one of ours
+end
+
+-- The psy aura's share of your psy bar for seconds, held above PSY_AURA_PLAYER_FLOOR. With GAMMA's
+-- psy rework its own psy bar (nemesis_compat.psy_rework, as the emission ghosts use), else the
+-- game's own (nemesis_engine.player_psy_health, the engine's change_psy_health).
+local function psy_on_player(actor, seconds)
+    local library = nemesis_compat.psy_rework()   -- psy_rework: nemesis_compat, GAMMA's psy library or nil
+    local current = nil
+    if library then
+        -- src: gamma arszi_psy.script (Psy rework) (lib.get_psy_health)
+        pcall(function() current = library.get_psy_health() end)
+    else
+        current = nemesis_engine.player_psy_health()   -- player_psy_health: nemesis_engine, your psy health (a read)
+    end
+    if type(current) ~= "number" then return end
+    local amount = math.min(PSY_AURA_PLAYER_PER_SECOND * seconds, current - PSY_AURA_PLAYER_FLOOR)
+    if amount <= 0 then return end
+    if library then
+        -- src: gamma arszi_psy.script (Psy rework) (lib.change_psy_health)
+        pcall(library.change_psy_health, -amount)
+    else
+        -- src: engine script_game_object_script2.cpp (change_psy_health)
+        pcall(function() actor:change_psy_health(-amount) end)
+    end
+end
+
+-- An aura's second: you (when he sees you within reach) and every enemy NPC in reach.
+local function aura_step(legend, power, seconds)
+    local actor = db.actor
+    if actor and actor:alive() and in_aura(legend, actor) then
+        if power == POWER_PSY_AURA then
+            psy_on_player(actor, seconds)
+        else
+            -- Straight to your radiation (round 210): a radiation hit loses its whole power to a
+            -- suit's protection (nemesis_engine.add_player_radiation says why).
+            nemesis_engine.add_player_radiation(RADIATION_AURA_POWER * seconds)   -- add_player_radiation: nemesis_engine, radiation on you
+        end
+    end
+    for _, other in ipairs(npcs_in_aura(legend)) do
+        if power == POWER_PSY_AURA then
+            -- src: engine script_hit_script.cpp (hit.telepatic)
+            aura_hit(legend, other, hit.telepatic, PSY_AURA_NPC_POWER * seconds)
+        else
+            -- src: engine script_hit_script.cpp (hit.radiation)
+            aura_hit(legend, other, hit.radiation, RADIATION_AURA_POWER * seconds)
+        end
+    end
+end
+
+-- Returns a spot BLINK_MIN_M..BLINK_MAX_M from you, at least BLINK_MIN_TURN_DEG round from where
+-- legend stands (seen from you), on the navmesh, or nil when none of BLINK_TRIES fits.
+local function blink_spot(legend, actor)
+    local spot = nil
+    pcall(function()
+        local you, him = actor:position(), legend:position()
+        local facing = math.atan2(him.z - you.z, him.x - you.x)
+        -- src: engine script_game_object_script2.cpp (level_vertex_id)
+        local your_vertex = actor:level_vertex_id()
+        for _ = 1, BLINK_TRIES do
+            local turn = math.rad(BLINK_MIN_TURN_DEG + math.random() * (360 - 2 * BLINK_MIN_TURN_DEG))
+            if math.random() < 0.5 then turn = -turn end
+            local heading = facing + turn
+            local reach = BLINK_MIN_M + math.random() * (BLINK_MAX_M - BLINK_MIN_M)
+            -- vertex_toward: nemesis_engine, the farthest navmesh vertex that way
+            local vertex = nemesis_engine.vertex_toward(your_vertex, vector():set(math.cos(heading), 0, math.sin(heading)), reach)
+            local place = vertex and nemesis_engine.vertex_pos(vertex)   -- vertex_pos: nemesis_engine, a copy of a vertex's position
+            if place and place:distance_to(you) >= BLINK_MIN_M - 1 then
+                spot = place
+                return
+            end
+        end
+    end)
+    return spot
+end
+
+-- Blink: once, the first second his health is at BLINK_AT_HEALTH or under, he vanishes in the
+-- teleport burst and comes back on another side of you (blink_spot), in a burst there too.
+local function blink_step(legend)
+    if active.blinked or legend.health > BLINK_AT_HEALTH then return end
+    local actor = db.actor
+    if not actor then return end
+    local spot = blink_spot(legend, actor)
+    if not spot then
+        debug_line("Nemesis: %s can't blink yet: no spot on another side of you.", tostring(nemesis_state.name_of(active.id)))   -- name_of: nemesis_state, a member's name
+        return
+    end
+    local from = legend:position()
+    if not nemesis_engine.move_npc(legend, spot) then return end   -- move_npc: nemesis_engine, one of ours moved at once
+    active.blinked = true
+    nemesis_fx.play_retreat_fx(from)   -- play_retreat_fx: nemesis_fx, the teleport burst and sound
+    nemesis_fx.play_retreat_fx(spot)
+    debug_line("Nemesis: %s blinks to another side of you (%.0f m away).", tostring(nemesis_state.name_of(active.id)), spot:distance_to(actor:position()))
+end
+
+---------------------------------------------------------------------------
+-- Phantom: the vanish and the run to a cover (round 205)
+---------------------------------------------------------------------------
+-- Returns a cover 8-20 m from legend from which he can fire at you, claimed for him
+-- (xcombat.register_cover), or nil. Any cover that hides him at least partly
+-- (nemesis_engine.any_cover), kept only when the straight line from it to you at standing chest
+-- height is clear of walls (nemesis_engine.line_blocked; unknown counts as blocked). The search
+-- starts PHANTOM_SEARCH_OFFSET_M to one side of him, across the line to you (left or right at
+-- random, then the other side), and looks PHANTOM_SEARCH_RADIUS_M around that point. Searched from
+-- his own spot it found the cover he stood by, under 8 m, every time: the review of round 205
+-- showed it, and the search moved to his side (round 207).
+local function phantom_cover(legend, actor)
+    local found = nil
+    pcall(function()
+        local here, you = legend:position(), actor:position()
+        local dx, dz = you.x - here.x, you.z - here.z
+        local length = math.sqrt(dx * dx + dz * dz)
+        if length < 0.1 then return end
+        local side_x, side_z = -dz / length, dx / length   -- across the line from him to you
+        local sides = math.random() < 0.5 and { 1, -1 } or { -1, 1 }
+        for _, sign in ipairs(sides) do
+            local start = vector():set(here.x + side_x * sign * PHANTOM_SEARCH_OFFSET_M, here.y, here.z + side_z * sign * PHANTOM_SEARCH_OFFSET_M)
+            -- any_cover: nemesis_engine, a cover that hides him at least partly (xlibs' finder)
+            local cover = nemesis_engine.any_cover(legend, you, { radius = PHANTOM_SEARCH_RADIUS_M,
+                max_dist = PHANTOM_THREAT_MAX_M, search_pos = start, owner_id = legend:id() })
+            local place = cover and nemesis_engine.vertex_pos(cover)
+            local distance = place and place:distance_to(here)
+            local in_range = distance and distance >= PHANTOM_COVER_MIN_M and distance <= PHANTOM_COVER_MAX_M
+            -- line_blocked: nemesis_engine, walls between the two points (nil: unknown)
+            -- src: xlibs xcombat.script (xcombat.register_cover)
+            if in_range and nemesis_engine.line_blocked(place, you, PHANTOM_CHEST_M) == false
+                    and xcombat.register_cover(cover, legend:id()) then   -- register_cover: xlibs, claimed for him
+                found = cover
+                return
+            end
+        end
+    end)
+    return found
+end
+
+-- Phantom's vanish and run end: his cover let go, the chase's run cleared (his combat AI takes him
+-- from where he stands), shown again if still invisible, and the next vanish due
+-- PHANTOM_COOLDOWN_MS from now.
+local function phantom_end(legend, record, now, why)
+    local phantom = active.phantom
+    -- src: xlibs xcombat.script (xcombat.release_cover)
+    if phantom.cover then pcall(xcombat.release_cover, phantom.cover, active.id) end
+    nemesis_chase.set_retreat_dest(active.id, nil)   -- set_retreat_dest: nemesis_chase, the cover he runs to (nil: none)
+    if record and record.cloak_vis and legend then nemesis_fx.reveal(legend, record, now, why) end   -- reveal: nemesis_fx, his own model back
+    phantom.running, phantom.cover = false, nil
+    phantom.ready_at = now + PHANTOM_COOLDOWN_MS
+    debug_line("Nemesis: %s's vanish ends (%s); the next one in %s s at the earliest.", tostring(record and record.name), why,
+        tostring(PHANTOM_COOLDOWN_MS / 1000))
+end
+
+-- Phantom, every core tick. Running: invisible for the whole PHANTOM_INVISIBLE_MS even when he is
+-- at his cover sooner (he holds there, still not firing: the run holds his combat schemes); then
+-- shown again, and the run ends at his cover or PHANTOM_RUN_MORE_MS later. Ending at arrival cut
+-- his second vanish to 1.6 s in the owner's play test (fixed in round 210). Ready and fighting: a cover is found, he vanishes (the module
+-- cloak nemesis_fx holds for him) and the chase runs him there, which holds his combat schemes, so
+-- he never shoots while invisible. No cover or no cloak this time: tried again a second later.
+local function phantom_step(legend, record, now)
+    local phantom = active.phantom
+    if phantom.running then
+        if now < phantom.visible_at then return end
+        if record.cloak_vis then
+            nemesis_fx.reveal(legend, record, now, "Phantom: his seconds of invisibility are over")
+        end
+        -- retreat_arrived: nemesis_chase, he stands at his cover
+        if nemesis_chase.retreat_arrived(legend) then phantom_end(legend, record, now, "at his cover")
+        elseif now >= phantom.give_up_at then phantom_end(legend, record, now, "short of his cover") end
+        return
+    end
+    if now < (phantom.ready_at or 0) then return end
+    if not nemesis_combat.combat_owns(legend) then return end   -- combat_owns: nemesis_combat, his combat AI has him: he is fighting
+    local actor = db.actor
+    if not actor then return end
+    local cover = phantom_cover(legend, actor)
+    if not cover then
+        phantom.ready_at = now + TICK_MS
+        return
+    end
+    if not nemesis_fx.module_cloak(legend, record) then   -- module_cloak: nemesis_fx, invisible for a module
+        -- src: xlibs xcombat.script (xcombat.release_cover)
+        pcall(xcombat.release_cover, cover, active.id)
+        phantom.ready_at = now + TICK_MS
+        return
+    end
+    nemesis_chase.set_retreat_dest(active.id, cover)
+    nemesis_chase.set_wanted(active.id, true)   -- set_wanted: nemesis_chase, the chase on for him
+    nemesis_chase.install(legend)   -- install: nemesis_chase, the chase action on his planner
+    phantom.running, phantom.cover = true, cover
+    phantom.visible_at = now + PHANTOM_INVISIBLE_MS
+    phantom.give_up_at = phantom.visible_at + PHANTOM_RUN_MORE_MS
+    debug_line("Nemesis: %s vanishes and runs for a cover.", tostring(record.name))
+end
+
+-- Whether Phantom holds member id's cloak now (the holds_cloak answer): from his vanish to the end
+-- of his run, so cloak_update neither shows him early nor cloaks him again on the way.
+local function phantom_holds(id)
+    return active ~= nil and active.id == id and active.power == POWER_PHANTOM and active.phantom ~= nil
+        and active.phantom.running == true and enabled()
+end
+
+-- A tick job: the running Legend's power while he is alive and online in a hunt; Phantom every
+-- core tick, the others once a second.
+local function power_tick(now)
+    if not active or S.phase ~= "hunting" then return end
+    local record = nemesis_state.member(active.id)   -- member: nemesis_state, his member record
+    if not record or record.dead or record.death then return end
+    local legend = nemesis_engine.obj(active.id)   -- obj: nemesis_engine, the online object of an id or nil
+    if not legend or not nemesis_engine.alive(legend) then return end
+    if not enabled() then
+        -- Powers turned off during a vanish: the run ends and he is shown again now. Before, the
+        -- switch stopped this job first and left him invisible (fixed in round 207).
+        if active.phantom and active.phantom.running then phantom_end(legend, record, now, "Legend powers off") end
+        return
+    end
+    if active.power == POWER_PHANTOM then
+        active.phantom = active.phantom or {}
+        phantom_step(legend, record, now)
+        return
+    end
+    if active.next_at and now < active.next_at then return end
+    local seconds = math.min(LONGEST_STEP_S, active.last_at and (now - active.last_at) / 1000 or TICK_MS / 1000)
+    active.last_at = now
+    active.next_at = now + TICK_MS
+    local power = active.power
+    if power == POWER_REGENERATION then regenerate(legend, seconds)
+    elseif power == POWER_PSY_AURA or power == POWER_RADIATION_AURA then aura_step(legend, power, seconds)
+    elseif power == POWER_BLINK then blink_step(legend) end
+end
+
+---------------------------------------------------------------------------
+-- Save and load
+---------------------------------------------------------------------------
+-- The saving listener: the running Legend's power in this module's own key.
+local function on_saving(mdata)
+    if type(mdata) ~= "table" then return end
+    if not active then
+        mdata[SAVE_KEY] = nil
+        return
+    end
+    mdata[SAVE_KEY] = { v = SAVE_VERSION, id = active.id, power = active.power, blinked = active.blinked and true or nil }
+end
+
+-- The loaded listener: the running Legend's power back (his hunt is saved with the core's state).
+local function on_loaded(mdata)
+    active = nil
+    local data = type(mdata) == "table" and mdata[SAVE_KEY] or nil
+    if type(data) ~= "table" or not known_power(data.power) or type(data.id) ~= "number" then return end
+    active = { id = data.id, power = data.power, blinked = data.blinked == true }
+end
+
+---------------------------------------------------------------------------
+-- The module: everything the others ask it, and everything it listens to, in the house module
+-- pattern. Nothing calls it by name. An answer returns nil
+-- for "not mine"; never false where nil is meant.
+---------------------------------------------------------------------------
+function on_game_start()
+    local name = "the Legend powers"
+    local answers, listeners = 0, 0
+    -- Adds answer fn to question under this module's name, counted for the line at the end.
+    local function answer(question, fn, order)
+        answers = answers + 1
+        nemesis_events.answer(question, name, fn, order)   -- answer: nemesis_events, a module's answer to a question
+    end
+    -- Adds listener fn to event under this module's name, counted for the line at the end.
+    local function on(event, fn, order)
+        listeners = listeners + 1
+        nemesis_events.on(event, name, fn, order)   -- on: nemesis_events, a listener to an event
+    end
+    -- His own power, the one kept with his entry: always a random roll. The debug pick only
+    -- overrides what he carries while it is set (legend_power_on, legend_power_line), so it never
+    -- becomes his for good (round 207; the review of round 206).
+    answer("legend_power_pick", function()
+        if not enabled() then return nil end
+        return POWER_LIST[math.random(#POWER_LIST)]
+    end)
+    answer("legend_power_line", function(power)
+        power = debug_power() or power   -- the debug pick's power is the one he says he carries
+        if not (enabled() and known_power(power)) then return nil end
+        -- text: nemesis_lines, a string table's text
+        return nemesis_lines.text("st_nemesis_legend_power_" .. power .. "_" .. math.random(POWER_LINE_COUNT))
+    end)
+    answer("damage_taken_scale", function(id) return taken_scale(id) end)
+    answer("damage_dealt_scale", function(id) return dealt_scale(id) end)
+    answer("holds_cloak", function(id) return phantom_holds(id) or nil end)
+    on("legend_power_on", function(id, power)
+        power = debug_power() or power   -- Debug & tools' pick overrides his own while it is set
+        if not known_power(power) then
+            active = nil
+            return
+        end
+        -- A follow to another map keeps Blink used: the same Legend, the same hunt.
+        local blinked = active ~= nil and active.power == power and active.blinked or false
+        active = { id = id, power = power, blinked = blinked, phantom = {} }
+        debug_line("Nemesis: the Legend %s carries %s%s.", tostring(nemesis_state.name_of(id)), power, enabled() and "" or " (powers are off)")
+    end)
+    on("member_died", function(id)
+        if active and active.id == id then active = nil end
+    end)
+    on("hunt_ended", function() active = nil end)
+    on("runtime_reset", function(loaded)
+        if not loaded then active = nil end
+        -- After a load Phantom starts ready: the chase's run and his cover are runtime (a saved cloak
+        -- is shown again by cloak_update, as for any hunter).
+        if active then active.next_at, active.last_at, active.phantom = nil, nil, nil end
+    end)
+    on("saving", on_saving)
+    on("loaded", on_loaded)
+    -- add_job: nemesis_core, a job on the core's tick or slow tick
+    nemesis_core.add_job("tick", "the Legend's power", function(now) power_tick(now) end, nil, true)
+    debug_line("Nemesis: the Legend powers are in (%s answers, %s listeners, 1 tick job).", tostring(answers), tostring(listeners))
+end
+
+---------------------------------------------------------------------------
+-- Settings: this module's one option (round 204). nemesis_mcm's layout puts it on the Legends tab
+-- under its Powers heading; the label and tooltip come from ui_mcm_nemesis_legend_powers.
+---------------------------------------------------------------------------
+-- The option's source page (nemesis_mcm places it, LAYOUT), called when the menu is built.
+-- Its two options: the switch (the Legends tab) and the debug pick (Debug & tools, round 206).
+function mcm_page()
+    local choices = { { "random", "ui_mcm_nemesis_lst_power_random" } }
+    for _, power in ipairs(POWER_LIST) do choices[#choices + 1] = { power, "ui_mcm_nemesis_lst_power_" .. power } end
+    return { id = "legend_powers", sh = true, text = "ui_mcm_nemesis_head_legend_powers", gr = {
+            { id = "legend_powers", type = "check", val = 1, def = true, hint = "nemesis_legend_powers" },
+            { id = "legend_power_debug", type = "list", val = 0, def = "random", no_str = true, hint = "nemesis_legend_power_debug",
+              content = choices },
+        } }
+end

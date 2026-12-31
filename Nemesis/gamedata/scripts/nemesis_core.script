@@ -42,7 +42,9 @@ local SLOW_MS          = 2000      -- names, level check, relations
 local CHASE_START_WARN_MS = 3000   -- continuous eligible chase time before a startup warning
 local OFFLINE_LIMIT_MS = 300000    -- offline this long -> called off, respawned closer (user value, round 93)
 local RETREAT_GRACE_MS = 8000      -- no retreat until this long after he is actually online
-local RETREAT_COVER_RADIUS_M = 20
+local RETREAT_COVER_RADIUS_M = 20  -- a retreat's cover is looked for this far around that point
+local RETREAT_COVER_FAR_M = 30     -- none there: this far around it instead
+local RETREAT_COVER_MAX_M = 200    -- and no farther than this from you (xlibs' own default is 30)
 local RETREAT_COVER_AHEAD_M = 10   -- the cover search starts this far beyond him, away from you
 local RETREAT_MIN_RUN_M = 6        -- a cover closer than this is no run (he stood in it: round 78)
 local RETREAT_FLEE_M = 15          -- no cover: he runs this far away from you along a clear lane
@@ -61,21 +63,22 @@ local function dbg(...) nemesis_utils.log_tag("CORE", ...) end
 -- written; the release documents and the zip's name follow it. version() reads it.
 -- Dev rounds carry "-dev" on the next release's number (round 138, owner): a play-test log of a
 -- dev round then never reads like a released build. The release build sets the plain number.
-local VERSION = "1.0.3"
+local VERSION = "1.0.4"
 -- The mod's version, as the start-up line writes it.
 function version() return VERSION end
 
 -- xlibs is required. Every xlibs name the mod uses is checked once per session; if one is
 -- missing the mod stays off, with one error line in the log (written even with Debug logs off).
+-- The cover and lane finders are the exception (round 213): xlibs renamed them and means to again,
+-- so they are not listed here and never switch the mod off (nemesis_engine takes what there is).
 -- xpp (boss distortion) and xevent (the loot gate) are optional on purpose: their callers run
 -- under pcall and simply stay off without them.
 local XLIBS_API = {
     xsquad = { "set_target_actor", "iterate_member_ids", "release_squad" },
-    xsmart = { "get_named_smarts", "is_base", "assign_squad_to_smart" },
+    xsmart = { "get_named_smarts", "assign_squad_to_smart" },
     xlevel = { "get_level_id", "get_danger_tier" },
     xsound = { "play", "create_sound", "set_volume", "release" },
-    xcombat = { "find_cover", "register_cover", "release_cover", "find_flee_lane", "get_track_pos",
-                "set_destination", "show_enemy", "COVER",
+    xcombat = { "register_cover", "release_cover", "get_track_pos", "set_destination", "show_enemy",
                 "is_indoor", "INDOOR_LEVELS" },
     xgraft = { "get_blocked_planners", "is_takeover_current" },
     xmath = { "is_in_range" },     -- the emission boss's ring, since round 128
@@ -96,10 +99,12 @@ local function check_xlibs()
     if not xlibs_ok then
         table.sort(missing)
         -- Always written (an important error, round 120: yellow "~" and the label, as log_tag's).
-        -- 1.9.0 is the true minimum (round 133, checked against xlibs' changelog and the installed
-        -- 1.9.0): xgraft became its own module there, and nothing the mod calls is newer. 1.9.1 only
-        -- added xpda's news clock (AlifePlus 1.8.10 needs 1.9.1; the mod does not).
-        printf("~NEMESIS IMPORTANT ERROR (please report): xlibs 1.9.0 or newer is required (missing: %s). The mod is off.", table.concat(missing, ", "))
+        -- 1.10.0 is the version asked for (round 213, owner: old xlibs need not be supported).
+        printf("~NEMESIS IMPORTANT ERROR (please report): xlibs 1.10.0 or newer is required (missing: %s). The mod is off.", table.concat(missing, ", "))
+    else
+        -- missing_finders: nemesis_engine, the jobs (cover, lane, base check) this xlibs has nothing for
+        local absent = nemesis_engine.missing_finders()
+        if #absent > 0 then dbg("Nemesis: this xlibs has nothing for %s: the mod does without.", table.concat(absent, ", ")) end
     end
     return xlibs_ok
 end
@@ -293,7 +298,8 @@ local function begin_retreat(obj, r, why)
     pcall(function() obj:set_relation(game_object.neutral, db.actor) end)
     -- Cover first (MCM): a cover that hides him from the player, at least RETREAT_MIN_RUN_M
     -- away, searched from a point beyond him (away from you), reserved so two hunters never
-    -- share it (xcombat). Without one, a clear lane RETREAT_FLEE_M away from you. He sprints
+    -- share it (xcombat). It is no nearer you than he stands, and within RETREAT_COVER_MAX_M of
+    -- you. Without one, a clear lane RETREAT_FLEE_M away from you. He sprints
     -- there, still invulnerable, then teleports. Neither, or the option off: he teleports on the
     -- spot. Since a play test in round 78: the plain nearest cover was usually the one he was fighting from, so
     -- he "arrived" on the next tick and vanished without running.
@@ -317,17 +323,18 @@ local function begin_retreat(obj, r, why)
         end
         pcall(function()
             local search = vector():set(pos.x + away.x * RETREAT_COVER_AHEAD_M, pos.y, pos.z + away.z * RETREAT_COVER_AHEAD_M)
-            -- src: xlibs xcombat.script (xcombat.find_cover)
-            dest = xcombat.find_cover(obj, apos, { selection = xcombat.COVER.NEAREST,
-                firing = false, radius = RETREAT_COVER_RADIUS_M, search_pos = search })
+            -- good_cover: nemesis_engine, a cover that hides him well (xlibs' finder)
+            dest = nemesis_engine.good_cover(obj, apos, { radius = RETREAT_COVER_RADIUS_M,
+                radius_far = RETREAT_COVER_FAR_M, max_dist = RETREAT_COVER_MAX_M, give_ground = my_d,
+                search_pos = search, owner_id = id })
         end)
         if dest and not far_enough(dest) then dest = nil end
         -- src: xlibs xcombat.script (xcombat.register_cover)
         if dest and not xcombat.register_cover(dest, id) then dest = nil end
         if dest then how = "cover" end
         if not dest then
-            -- src: xlibs xcombat.script (xcombat.find_flee_lane)
-            pcall(function() dest = xcombat.find_flee_lane(obj, away, RETREAT_FLEE_M, 20, 90) end)
+            -- free_lane: nemesis_engine, a clear running lane (xlibs' finder)
+            dest = nemesis_engine.free_lane(obj, away, RETREAT_FLEE_M, 20, 90)
             if dest and not (far_enough(dest) and xcombat.register_cover(dest, id)) then dest = nil end
             if dest then how = "away from you" end
         end
@@ -399,13 +406,21 @@ local function decide_death(id, r, killer, by_player, source)
     -- Yours: your bullet, or an NPC's right after yours (the assist, round 110: 2 s).
     local assist = not by_player and not self_kill and nemesis_member.assisted(r)   -- assisted: nemesis_member, your hit within 2 s
     local yours = by_player or assist
-    local stays = self_kill or (yours and not cloaked and not escapes)
+    -- A Legend's body always stays (owner, round 209: "They die"), whoever killed him; only one
+    -- still invisible can't (a model never changes on a body), and the log says so.
+    -- ask: nemesis_events, the first module's answer, or nil
+    local legend_body = nemesis_events.ask("leaves_body", id) == true
+    if legend_body and cloaked then
+        dbg("Nemesis: the Legend '%s' died still invisible (no hit showed him first): his body teleports.", r.name or "?")
+    end
+    local stays = self_kill or (legend_body and not cloaked) or (yours and not cloaked and not escapes)
     nemesis_member.set_dead(id, not stays, "killed" .. (source or ""))   -- set_dead: nemesis_member, his death noted once
     local how
     if self_kill then how = "self-kill, engine removed it, no teleport"
     elseif escapes and not cloaked then how = "a named hunter never leaves a body, teleports"
     elseif r.cloak_vis then how = "cloaked, teleports"
     elseif cloaked then how = "made invisible before the hit, teleports"
+    elseif legend_body then how = "a Legend, body stays"
     elseif by_player then how = "player, body stays"
     elseif assist then how = string.format("your assist: you hit him %.1f s before, body stays", (time_global() - r.player_hit_at) / 1000)
     else how = "NPC, teleports" end
@@ -1029,7 +1044,11 @@ end
 -- slow tick, 250 ms apart, instead of all of them in it. The time limit and the change of map
 -- stay in the slow tick itself (manage). With Debug logs on, a job or a whole tick over PERF_MS
 -- writes a "Nemesis PERF" line, so the cost can be read in a real game.
-local PERF_MS = 1
+-- A job's PERF line threshold, in ms of CPU time. 2, not 1 (owner, round 203): os.clock on
+-- Windows moves in 1 ms steps, so a quick job reads 0 or, when a step falls inside it, a little
+-- over 1 (printed "1.00"); at 1 every such line was noise, not a 1 ms cost (seen in NAIC's play test).
+local PERF_MS = 2
+-- A whole tick's PERF line threshold, in ms of CPU time.
 local PERF_TICK_MS = 2
 -- Milliseconds of CPU time (nemesis_engine.clock_ms). Only for the PERF lines.
 local function clock_ms() return nemesis_engine.clock_ms() end
@@ -1333,7 +1352,12 @@ function on_game_start()
     -- only, the same callback GAMMA's momo_multihit_fix uses).
     RegisterScriptCallback("bullet_on_impact", nemesis_damage.on_bullet_impact)
     RegisterScriptCallback("npc_shot_dispersion", nemesis_damage.on_shot_dispersion)
-    RegisterScriptCallback("actor_on_before_hit", nemesis_damage.on_actor_before_hit)
+    -- Pre tier on the latest exes (round 208): our changes to a hit on you (the boss's first misses,
+    -- a Legend's share of his damage, an aura tick left alone) come before every other mod's, so
+    -- GAMMA's actor damage balancer, which works out your damage from the hit's power and takes
+    -- your health itself, sees them. On older exes a normal registration, as before.
+    -- register_pre: nemesis_compat, the Pre tier when the exes have it
+    nemesis_compat.register_pre("actor_on_before_hit", nemesis_damage.on_actor_before_hit)
     RegisterScriptCallback("on_enemy_eval", nemesis_fx.on_enemy_eval)
     RegisterScriptCallback("npc_on_death_callback", on_death)
     RegisterScriptCallback("actor_on_hit_callback", nemesis_guard.on_actor_hit)

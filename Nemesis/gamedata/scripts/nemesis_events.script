@@ -1,7 +1,8 @@
 -- Nemesis Events: the mod's small event bus (made in round 111; questions added in round 115).
 -- Used by: nemesis_core, nemesis_spawn, nemesis_guard, nemesis_chase, nemesis_combat,
--- nemesis_damage, nemesis_fx, nemesis_lines, nemesis_mcm (they announce and ask), and the three
--- modules, nemesis_emission, nemesis_boss and nemesis_returning (they listen and answer).
+-- nemesis_damage, nemesis_fx, nemesis_lines, nemesis_mcm (they announce and ask), and the
+-- modules, nemesis_emission, nemesis_boss, nemesis_returning, nemesis_legend_powers and the others
+-- (they listen and answer).
 -- Uses: nemesis_utils (log_tag) only.
 -- A few moments that several parts of the mod react to are announced here, instead of the
 -- script where they happen calling every part by name. Kept small on purpose (the owner's wish):
@@ -35,6 +36,11 @@
 --                                                           (The Returning sets his rank, round 161)
 --   member_broke_off (id, r, yours)                        a named hunter breaks off; yours: your hit
 --                                                           did it (kept to come back, round 161)
+--   legend_power_on  (id, power)                           a Legend is the hunt's boss now, with his
+--                                                           power ("regeneration" ...; nil: none), on a
+--                                                           new arrival and on a follow (round 204)
+--   died_to_hunt     ()                                    a save from before your death to a hunt was
+--                                                           loaded (the PDA page counts it, round 198)
 --
 -- Questions (ask): the first answer that is not nil wins; nil means "not mine, ask the next".
 --   take_hunt     (gt)                  true: a module brings its own hunt instead (spawn holds back)
@@ -57,6 +63,14 @@
 --                                       random one; leader: the squad's first member (round 161)
 --   start_line    (id)                  the hunt-start line of the leader id instead of the taunt, or nil
 --   menu_page     ()                    one MCM page to show instead of the whole menu, or nil
+--   legend_power_pick ()                a new Legend's power, rolled once (nil: powers off) (round 204)
+--   legend_power_line (power)           the line his arrival message adds for that power, or nil
+--   damage_taken_scale (id)             a multiplier on the damage this member takes (1 = none)
+--   damage_dealt_scale (id)             a multiplier on the damage the boss id deals (1 = none)
+--   leaves_body   (id)                  true: this member always dies seen and leaves a body (a Legend; round 209)
+--   mark_now      ()                    the Mark on you, 0..100, or nil (the PDA page; round 198)
+--   targeting_now ()                    Targeted Ground of your map, 0..100, and the map's name, or nil
+--   returning_counts ()                 { monolith, isg, army, legends, retired, total }, or nil
 --   The boss module's questions (nemesis_boss; added in round 135):
 --   boss_roll     (when, warning_on)    true: the hunt's leader is the boss ("warning": rolled at the
 --                                       arrival warning; "spawn": at spawn, the warning's roll or a new one)

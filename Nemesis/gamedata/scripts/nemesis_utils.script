@@ -62,6 +62,7 @@ local function stamp(tag, now) return "[" .. tag .. " " .. string.format("%.1f",
 -- its own on_game_start, which can run after ours, and a line written out before it would land in
 -- the game's working folder. Without xlog the lines go to the game's log, as before round 156.
 local LOG_FILE, LOG_MAX_BYTES = "nemesis.log", 5 * 1024 * 1024
+local PREVIOUS_LOG_FILE = "previous_nemesis.log"   -- the last game start's log (round 200, see fresh_log)
 local LOG_QUEUE_MAX = 2000          -- lines kept before the first update (a game start writes about 20)
 local file_log = nil                -- xlog's logger once log_ready ran; false when xlog is missing
 local log_queue = {}                -- { level, text } waiting for log_ready
@@ -80,8 +81,44 @@ local function to_file(level, text)
     end
 end
 
+-- One game start, one log (round 200, owner: "It can get confusing for players to see a massive
+-- .log file"): before our logger writes its first line, the last start's nemesis.log becomes
+-- previous_nemesis.log (an older one is removed first), so a crash's log is still there when the
+-- player restarts the game to send it; if the rename fails, nemesis.log is emptied instead. Only our
+-- two files in the logs folder: the path is built as xlog builds it, the engine's "$logs$" folder
+-- (nemesis_engine.full_path: getFS():update_path) and the file's name. Round 201: round 200 asked
+-- xlog's logger for the path (get_outfile), but get_logger returns a facade without it, and the
+-- error was swallowed, so nothing was kept aside; a failure now leaves an error line in our file.
+-- Copied, not renamed (round 202, the owner's play test of 201: "attempt to call field 'remove' (a
+-- nil value)"): Anomaly's Lua has no os.remove, and os.rename is not relied on either. The last
+-- start's file is read and written into previous_nemesis.log (replacing it), then nemesis.log is
+-- emptied: Lua's io.open only, as xlog writes the file with (the owner's OK, 26 October). One
+-- session is small, so the copy is quick.
+-- Returns nil when done (or nothing to keep), else what failed.
+local function fresh_log()
+    local ok, err = pcall(function()
+        local path = nemesis_engine.full_path("$logs$", LOG_FILE)   -- full_path: nemesis_engine, a file's full path in an engine root
+        if type(path) ~= "string" then error("no logs folder") end
+        local previous = nemesis_engine.full_path("$logs$", PREVIOUS_LOG_FILE)
+        local old = io.open(path, "rb")
+        if not old then return end           -- no log yet: nothing to keep
+        local text = old:read("*a") or ""
+        old:close()
+        local kept = io.open(previous, "wb")
+        if not kept then error("could not write " .. tostring(previous)) end
+        kept:write(text)
+        kept:close()
+        local empty = io.open(path, "w")
+        if not empty then error("could not empty " .. path) end
+        empty:close()
+    end)
+    if ok then return nil end
+    return tostring(err)
+end
+
 -- The first update after a game start or a load (nemesis_core): our logger opens once, through
--- xlog.get_logger, and the queued lines go into it in their order.
+-- xlog.get_logger (the last start's file kept aside first, fresh_log), and the queued lines go
+-- into it in their order.
 function log_ready()
     if file_log == nil then
         local ok, l = pcall(function()
@@ -89,6 +126,10 @@ function log_ready()
             return xlog.get_logger("NEMESIS", { outfile = LOG_FILE, level = "TRACE", stack_trace = false, max_file_size = LOG_MAX_BYTES })
         end)
         file_log = ok and type(l) == "table" and l or false
+        if file_log then
+            local failed = fresh_log()
+            if failed then to_file("error", "!Nemesis ERROR: the last game start's log could not be kept aside (" .. failed .. ").") end
+        end
     end
     local q = log_queue
     log_queue = {}

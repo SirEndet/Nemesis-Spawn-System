@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+    <!-- The Legend powers (nemesis_legend_powers, round 204): the module's own strings. -->
+    <string id="ui_mcm_nemesis_head_legend_arrival"><text>Появление</text></string>
+    <string id="ui_mcm_nemesis_head_legend_powers"><text>Силы</text></string>
+    <string id="ui_mcm_nemesis_legend_powers"><text>Силы Легенд</text></string>
+    <string id="ui_mcm_nemesis_legend_powers_desc"><text>Каждая Легенда получает одну силу, когда становится Легендой, и сохраняет её до смерти. У каждой силы есть слабость: Регенерация (лечится всё время, но здоровья меньше), Берсерк (больше урона наносит и получает), Бастион (получает меньше урона, наносит намного меньше), пси- или радиационная аура (ранит всех, кого он видит рядом; стены её останавливают), Скачок (один раз, на половине здоровья, он возвращается с другой стороны), Фантом (в бою, раз в 15 с, исчезает на 3 с и перебегает в другое укрытие, откуда стреляет; невидимым он не стреляет). Его сообщение о появлении говорит, что он пришёл с новыми силами. Выключено: Легенды приходят без сил. По умолчанию включено.</text></string>
+
+    <string id="ui_mcm_nemesis_legend_power_debug"><text>Сила Легенды (отладка)</text></string>
+    <string id="ui_mcm_nemesis_legend_power_debug_desc"><text>Для проверки. «Случайно»: каждая Легенда носит свою силу, как в обычной игре. Сила: каждая появившаяся Легенда носит вместо этого её, и Тестовая Легенда тоже («Вызвать следующую охоту: Легенда»). Его собственная сила сохраняется: верните «Случайно», и он снова носит свою. Остаётся выбранной, пока вы её не смените. По умолчанию «Случайно».</text></string>
+    <string id="ui_mcm_nemesis_lst_power_random"><text>Случайно</text></string>
+    <string id="ui_mcm_nemesis_lst_power_regeneration"><text>Регенерация</text></string>
+    <string id="ui_mcm_nemesis_lst_power_berserker"><text>Берсерк</text></string>
+    <string id="ui_mcm_nemesis_lst_power_bulwark"><text>Бастион</text></string>
+    <string id="ui_mcm_nemesis_lst_power_psy_aura"><text>Пси-аура</text></string>
+    <string id="ui_mcm_nemesis_lst_power_radiation_aura"><text>Радиационная аура</text></string>
+    <string id="ui_mcm_nemesis_lst_power_blink"><text>Скачок</text></string>
+    <string id="ui_mcm_nemesis_lst_power_phantom"><text>Фантом</text></string>
+
+</string_table>

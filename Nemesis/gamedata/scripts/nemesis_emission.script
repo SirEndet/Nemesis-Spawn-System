@@ -2157,9 +2157,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: this script declares the Emission boss page (since round 122, the restructure's step 7)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages, in a fixed order, and
--- saves every value under the same path as before ("nemesis/emission/<id>"), so nothing a player set
--- is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (his own configs/text/<language>/ui_mcm_nemesis_emission.xml).
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/emission/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (his own configs/text/<language>/ui_mcm_nemesis_emission.xml).
 -- mcm_presets: this page's share of Easy, Medium and Hard (Medium = the defaults below; how they
 -- are made: nemesis_mcm, DIFFICULTY). Both are called when the menu is built, never at load.
 function mcm_page()

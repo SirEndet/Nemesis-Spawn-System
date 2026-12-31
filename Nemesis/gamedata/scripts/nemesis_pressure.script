@@ -417,6 +417,17 @@ function on_game_start()
         nemesis_events.on(event, name, fn)   -- on: nemesis_events, a listener to an event
     end
     answer("hunt_wait_cut", hunt_wait_cut)
+    -- mark_now, targeting_now (asked by nemesis_stats for the PDA page since round 198): the Mark on
+    -- you, and the map you are on with its Targeted Ground, 0..METER_MAX; nil when this module is off.
+    answer("mark_now", function()
+        if not (eye and enabled()) then return nil end
+        return eye.mark or 0
+    end)
+    answer("targeting_now", function()
+        if not (eye and enabled()) then return nil end
+        local map = current_map()
+        return targeting_of(map), map
+    end)
     answer("hold_hunt", hold_hunt)
     answer("spot_reach", spot_reach)
     listen("hunt_started", on_hunt_started)
@@ -438,8 +449,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: this script declares the Hunt's Eye's page (round 164; the owner: a page of its own)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages and saves every value
--- under "nemesis/pressure/<id>". Labels and tooltips come from ui_mcm_nemesis_<id> (this module's
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/pressure/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (this module's
 -- configs/text/<language>/ui_mcm_nemesis_pressure.xml). mcm_presets: this page's share of Easy,
 -- Medium and Hard, made by the round 113 rule (20% each way, see nemesis_mcm); Signs lead is in none
 -- (Hard would turn the warning off: the fairness rule). Both are called when the menu is built,

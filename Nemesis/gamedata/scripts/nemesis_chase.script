@@ -3,7 +3,7 @@
 -- Used by: nemesis_core (install, set_wanted, offline, reset_all, the roles and cover spots),
 -- nemesis_spawn (reset_all), nemesis_utils (reset_slot, reset_slots, forget_tactics), nemesis_combat
 -- (chase_slot, for the stall line).
--- Uses: xlibs xgraft (the planner list, takeovers) and xcombat (track position, flee lanes,
+-- Uses: xlibs xgraft (the planner list, takeovers) and xcombat (track position,
 -- destinations); nemesis_combat (who owns him), nemesis_siege (the siege spot, remembered spots),
 -- nemesis_events (the boss's sneak, a module's walker), nemesis_engine, nemesis_mcm, nemesis_utils;
 -- Anomaly's state_mgr and utils_obj.
@@ -46,7 +46,12 @@ local refs = {}       -- [npc id] = { evaluator, action } kept alive for the man
 
 -- The vanilla planners that would take the NPC away from the chase. The list comes from
 -- xgraft (documented in xlibs architecture.md), not from a hand-built id list. Each is
--- looked up at install time; an id not bound on this NPC is skipped and retried next tick.
+-- looked up at install time. The engine never says "not there": for an id this NPC's planner
+-- lacks, manager:action gives the action with the next higher id (problem_solver_inline.h
+-- 369-375), so that one gets the block and the id is marked done, never retried. Checked for
+-- today's list in round 203: the only ids a hunter can lack are xrs_facer's and xrs_kill_wounded's,
+-- and their blocks land on xr_danger, which the list blocks anyway (a repeated condition is skipped;
+-- the research is in the DevNotes findings, Research_PlannerBlocks_2026-10-28).
 -- xgraft's list was built for a COMBAT takeover. A chase also has to keep the hunter off the
 -- loot and help schemes ("an action not listed satisfies the brain's goal directly and
 -- bypasses the takeover", xgraft.script): picking up items, searching corpses, helping the
@@ -177,8 +182,10 @@ end
 -- blocks the same ones while he casts.
 function takeover_planner_ids() return planner_ids() end
 
--- Add the gate and the action to this NPC's manager, once. Then keep the planner
--- blocks up to date, because a planner can be bound after the install.
+-- Add the gate and the action to this NPC's manager, once. Then put the block on every listed
+-- planner not blocked yet. The engine always answers manager:action with some action below its
+-- last id (see the list's note above), so in practice every id is done at the first install and
+-- complete is set: a scheme bound to him later is not blocked (none of today's list binds late).
 -- Returns true when the NPC has the action, false when it cannot be added yet.
 function install(npc)
     if not npc then return false end
@@ -222,6 +229,8 @@ function install(npc)
         if not done[pid] then
             -- src: engine action_planner_script.cpp (action)
             local planner = manager:action(pid)
+            -- A nil answer only comes for an id above the planner's last action (never for
+            -- today's list); then the id is tried again on the next install call.
             if planner then
                 planner:add_precondition(world_property(CHASE_ID, false))
                 done[pid] = true
@@ -416,7 +425,7 @@ local function player_target(npc, actor)
 end
 
 -- A flanker's approach point: off to one side of the straight line, on a clear running lane
--- (xcombat.find_flee_lane fans headings until one is open for the whole distance).
+-- (nemesis_engine.free_lane: xlibs fans headings around the one asked for until a lane is clear).
 local FLANK_WIDE_DEG = 75       -- at a remembered spot they flank this wide at once
 -- The flank vertex toward target position tpos for an extra with role (see above), or nil
 -- inside FLANK_MIN_M or without a clear lane.
@@ -430,10 +439,8 @@ local function flank_vertex(npc, tpos, role)
     local ca, sa = math.cos(a), math.sin(a)
     local dir = vector()
     dir:set((dx * ca - dz * sa) / d, 0, (dx * sa + dz * ca) / d)
-    local vid = nil
-    -- src: xlibs xcombat.script (xcombat.find_flee_lane)
-    pcall(function() vid = xcombat.find_flee_lane(npc, dir, math.min(d * 0.5, 35), 10, 30) end)
-    return vid
+    -- free_lane: nemesis_engine, a clear running lane off that heading, or nil
+    return nemesis_engine.free_lane(npc, dir, math.min(d * 0.5, 35), 10, 30)
 end
 
 -- Destination for one refresh: the player (live or last known), then the extra's role.

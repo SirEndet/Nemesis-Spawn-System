@@ -104,7 +104,7 @@ local function spawn_allowed(gt)
     return true
 end
 
--- Bases and trader posts: smart terrains with the "base" flag (xsmart.is_base, from
+-- Bases and trader posts: smart terrains with the "base" flag (has_base_flag, from
 -- simulation_objects_props.ltx; 85 in Anomaly, hostile faction bases included). No hunt starts
 -- while the player is within SAFE_RADIUS_M of one that is not hostile to the player
 -- (friendly_base), and no squad is placed within BASE_KEEP_OUT_M of any base. Not while the
@@ -122,6 +122,17 @@ local base_cache, base_cache_level, base_cache_at = nil, nil, 0
 
 -- Drops the base list (a load).
 function forget_bases() base_cache, base_cache_level = nil, nil end
+
+-- Whether smart carries Anomaly's own "base" flag (smart.props, which the game fills from
+-- simulation_objects_props.ltx): what xlibs 1.10.1's is_base reads. Read here, since xlibs' newer
+-- is_base also counts surge shelters and trader spots without the flag, and bases are to stay the
+-- same on every xlibs (the owner, 31 December 2026).
+local function has_base_flag(smart)
+    -- src: anomaly simulation_objects.script (simulation_objects.get_props)
+    local flag = smart.props and smart.props.base
+    return flag ~= nil and flag > 0
+end
+
 -- The bases on your map, { position, name, id, declared } each, cached (see above).
 local function base_smarts_on_level()
     if nemesis_mcm.get_bool("debug_mode", false) then
@@ -147,8 +158,7 @@ local function base_smarts_on_level()
     if not ok or type(by_name) ~= "table" then return out end
     for _, smart in pairs(by_name) do
         local base = false
-        -- src: xlibs xsmart.script (xsmart.is_base)
-        pcall(function() base = xsmart.is_base(smart) end)
+        pcall(function() base = has_base_flag(smart) end)
         -- same_level: nemesis_engine, two server objects on one map (nil: unknown)
         if base and smart.position and nemesis_engine.same_level(smart, sim_actor) == true then
             local name = "?"
@@ -171,16 +181,16 @@ end
 
 -- A base protects the player unless it is hostile, read live (relations change):
 --   squads stationed there: hostile if any of them is an enemy of the player's faction
---     (xsmart.has_enemy_squad, the check AlifeTactics routs to friendly bases with);
+--     (nemesis_engine.enemy_at_base, which asks xlibs);
 --   nobody stationed: hostile if every faction it is declared for is an enemy of the player.
--- The player's faction against a faction: game_relations.is_factions_enemies, as AlifePlus does.
--- Unreadable (no faction, no relations): it protects, as before.
+-- The player's faction against a faction: game_relations.is_factions_enemies.
+-- Unreadable (no faction, no relations, no answer from xlibs): it protects.
 local function friendly_base(b)
     local me = nemesis_utils.player_community()   -- player_community: nemesis_utils, your faction id
     if not me or not b.id then return true end
-    -- src: xlibs xsmart.script (xsmart.has_enemy_squad)
-    local ok, hostile = pcall(xsmart.has_enemy_squad, b.id, me)
-    if ok and hostile then return false end
+    local hostile = nemesis_engine.enemy_at_base(b.id, me)   -- enemy_at_base: nemesis_engine; true, false, or nil (can't tell)
+    if hostile == nil then return true end
+    if hostile then return false end
     local stationed = false
     pcall(function()
         -- src: xlibs xsmart.script (xsmart.iterate_stationed_squads)
@@ -1495,9 +1505,9 @@ end
 -- Settings: this script declares the Hunts page (since round 122, the restructure's step 7; id
 -- "spawning": its old name, so saved values keep their place)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages, in a fixed order, and
--- saves every value under the same path as before ("nemesis/spawning/<id>"), so nothing a player set
--- is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (configs/text/<language>/ui_mcm_nemesis.xml).
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/spawning/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (configs/text/<language>/ui_mcm_nemesis.xml).
 -- mcm_presets: this page's share of Easy, Medium and Hard (Medium = the defaults below; how they
 -- are made: nemesis_mcm, DIFFICULTY). Both are called when the menu is built, never at load.
 function mcm_page()

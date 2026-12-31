@@ -68,7 +68,13 @@ function damage_mult(id, pct)
     local r = nemesis_state.member(id)   -- member: nemesis_state, his member record
     local e = (r and not r.named) and 0 or nemesis_utils.escalation(S.cycle)   -- escalation: nemesis_utils, E for the cycle
     local m = (1 - (pct or 0)) * (1 - type_dr(id, r)) * (1 - e)
-    return math.max(damage_floor(), math.min(1, m))
+    m = math.max(damage_floor(), math.min(1, m))
+    -- A module's share of the damage he takes (damage_taken_scale: a Legend's power, round 204):
+    -- above 1 he takes more (Berserker; Regeneration's 20 % less health), below 1 less (Bulwark).
+    -- Max damage reduction still holds: the result never drops under the floor.
+    local scale = tonumber(nemesis_events.ask("damage_taken_scale", id))
+    if scale and scale ~= 1 then m = math.max(damage_floor(), m * scale) end
+    return m
 end
 
 -- Give back part of a drop from prev to hp (bleeding, a smart cover hit). Returns his health
@@ -287,14 +293,32 @@ function forget_bullets() impact = {} end
 -- The boss against NPCs and mutants (round 83, user design: he wipes the floor with them). His
 -- hits on anyone but you and his own squad are multiplied by Boss damage against NPCs.
 local function _draft_id(shit) return shit.draftsman and shit.draftsman:id() end
--- Multiplies hit shit by Boss damage against NPCs (100..400 %) when the boss dealt it.
+-- Whether hit shit is an aura's tick (a psy or radiation hit), not a weapon's: a Legend's aura is
+-- its own damage, so the boss's weapon rules (Boss damage against NPCs, his first shots that miss,
+-- a power's dealt share) leave it alone (the Legend powers, round 204).
+local function is_aura_hit(shit)
+    local kind = nil
+    pcall(function() kind = shit.type end)
+    -- src: engine script_hit_script.cpp (hit.telepatic, hit.radiation)
+    return kind ~= nil and (kind == hit.telepatic or kind == hit.radiation)
+end
+
+-- Returns a module's share of the damage the boss deals (damage_dealt_scale: a Legend's power;
+-- Berserker more, Bulwark less), 1 when none (the Legend powers, round 204).
+local function dealt_scale()
+    return tonumber(nemesis_events.ask("damage_dealt_scale", S.boss_id)) or 1   -- ask: nemesis_events, the first module's answer, or nil
+end
+
+-- Multiplies hit shit by Boss damage against NPCs (100..400 %) when the boss dealt it, and by a
+-- power's dealt share (round 204). An aura's tick keeps its own power.
 local function boss_npc_hit(shit)
     local ok, did = pcall(_draft_id, shit)
     if not (ok and did == S.boss_id) then return end
+    if is_aura_hit(shit) then return end
     local p = nemesis_mcm.get_number("boss_npc_damage", 200)   -- get_number: nemesis_mcm, a menu number (cached)
     if p < 100 then p = 100 end
     if p > 400 then p = 400 end
-    shit.power = (shit.power or 0) * p / 100
+    shit.power = (shit.power or 0) * p / 100 * dealt_scale()
 end
 
 ---------------------------------------------------------------------------
@@ -522,7 +546,19 @@ function on_before_hit(npc, shit, bone_id, flags)
     -- can kill him and name the killer.
     if nemesis_member.is_boss(id) then
         warn_boss_lethal(npc, r, shit and shit.power, bone_id)
-        mask_if_lethal(npc, r, shit, bone_id)
+        -- A Legend dies where he falls, seen (owner, round 209: "They die"; leaves_body: The
+        -- Returning). No mask for him; and when he is invisible (Phantom, or the approach's cloak)
+        -- a hit from anyone that may kill him shows him first, because a model never changes on a
+        -- body. Every other boss keeps the mask: an NPC's kill leaves no ragdoll.
+        -- ask: nemesis_events, the first module's answer, or nil
+        if nemesis_events.ask("leaves_body", id) then
+            local hp = tonumber(npc.health)
+            if r.cloak_vis and shit and hp and hp - worst_loss(shit.power, bone_id) <= 0 then
+                nemesis_fx.reveal(npc, r, time_global(), "a hit that may kill a Legend")   -- reveal: nemesis_fx, his own model back
+            end
+        else
+            mask_if_lethal(npc, r, shit, bone_id)
+        end
         return
     end
     if would_floor(npc, shit and shit.power, bone_id) then                     -- 5
@@ -696,6 +732,9 @@ function on_actor_before_hit(shit, bone_id, flags)
     local from = nil
     pcall(function() from = shit.draftsman and shit.draftsman:id() end)
     if from ~= S.boss_id then return end
+    -- A Legend's aura tick (round 204) is not one of his shots: it neither uses up nor is cancelled
+    -- by his first misses, and keeps its own power.
+    if is_aura_hit(shit) then return end
     local frame = time_global()
     if S.boss_hit_frame ~= frame then
         S.boss_hit_frame = frame
@@ -704,7 +743,11 @@ function on_actor_before_hit(shit, bone_id, flags)
     if math.max(S.boss_shots or 0, S.boss_hit_frames) <= boss_misses() then
         shit.power = 0
         if flags then flags.ret_value = false end
+        return
     end
+    -- A Legend's power changes what his hits do to you (round 204: Berserker, Bulwark).
+    local scale = dealt_scale()
+    if scale ~= 1 then shit.power = (shit.power or 0) * scale end
 end
 
 ---------------------------------------------------------------------------
@@ -779,11 +822,11 @@ function unseed_br()
     br_seeded, br_bonused = {}, {}
 end
 
--- How your hits on our hunters meet GAMMA ballistics. Round 139: the old wrap took grok_bo's
--- place in the hit callbacks. Next to AlifeTactics' own wrap that ran grok_bo twice on every NPC
--- you shot, and without it, it switched 3DSS's silencer wear and momo's bullet filter off for
--- everyone (found from the owner's play test of round 138). Owner's
--- rule: another mod's behaviour changes only for our own hunters.
+-- How your hits on our hunters meet GAMMA ballistics. Round 139: our old wrap tried to take grok_bo's
+-- place in the hit callbacks but missed the chain already registered (AlifeTactics, which calls it once,
+-- was not at fault), so our wrap added a second chain: our bug ran grok_bo twice on every NPC you shot;
+-- without AlifeTactics it switched 3DSS's silencer wear and momo's bullet filter off for everyone (found
+-- from the owner's play test of round 138). Owner's rule: another mod's behaviour changes only for ours.
 -- Now no other mod's hook is touched. The chain GAMMA builds (AlifeTactics, 3DSS, momo, grok_bo,
 -- whatever is installed) runs in the Normal tier for every hit, ours included. Around it, for our
 -- hunters only:
@@ -1001,9 +1044,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: this script declares the Combat page (since round 122, the restructure's step 7)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages, in a fixed order, and
--- saves every value under the same path as before ("nemesis/combat/<id>"), so nothing a player set
--- is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (configs/text/<language>/ui_mcm_nemesis.xml).
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/combat/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (configs/text/<language>/ui_mcm_nemesis.xml).
 -- mcm_presets: this page's share of Easy, Medium and Hard (Medium = the defaults below; how they
 -- are made: nemesis_mcm, DIFFICULTY). Both are called when the menu is built, never at load.
 function mcm_page()

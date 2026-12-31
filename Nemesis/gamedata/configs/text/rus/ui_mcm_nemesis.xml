@@ -223,4 +223,39 @@
     <string id="ui_mcm_nemesis_army_boss_name"><text>Имя босса военных</text></string>
     <string id="ui_mcm_nemesis_army_boss_name_desc"><text>Имя босса военных, их лучшего офицера, который охотится на игроков «Монолита» (когда на них охотятся военные). По умолчанию: Тарас Гриценко</text></string>
 
+    <!-- The menu's tabs and pages since 1.0.4 (round 198), and the note on the settings carried over. -->
+    <string id="ui_mcm_nemesis_tab_general"><text>Общие</text></string>
+    <string id="ui_mcm_nemesis_tab_hunts"><text>Охоты</text></string>
+    <string id="ui_mcm_nemesis_tab_hunters"><text>Охотники</text></string>
+    <string id="ui_mcm_nemesis_tab_returning"><text>Возвращение</text></string>
+    <string id="ui_mcm_nemesis_tab_legends"><text>Легенды</text></string>
+    <string id="ui_mcm_nemesis_tab_bosses"><text>Боссы</text></string>
+    <string id="ui_mcm_nemesis_tab_eye"><text>Око охоты</text></string>
+    <string id="ui_mcm_nemesis_tab_atmosphere"><text>Атмосфера</text></string>
+    <string id="ui_mcm_nemesis_tab_compat"><text>Совместимость</text></string>
+    <string id="ui_mcm_nemesis_tab_debug"><text>Отладка и инструменты</text></string>
+    <string id="ui_mcm_nemesis_tab_more"><text>Прочее</text></string>
+    <string id="ui_mcm_nemesis_page_general_difficulty"><text>Сложность и копия</text></string>
+    <string id="ui_mcm_nemesis_page_general_audio"><text>Общий звук и вид</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_timing"><text>Время</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_placement"><text>Место появления</text></string>
+    <string id="ui_mcm_nemesis_page_hunts_squad"><text>Состав отряда</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_pursuit"><text>Преследование и маскировка</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_protection"><text>Бой и защита</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_retreat"><text>Отступление</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_escalation"><text>Эскалация</text></string>
+    <string id="ui_mcm_nemesis_page_hunters_engine_ai"><text>ИИ движка</text></string>
+    <string id="ui_mcm_nemesis_page_returning_hunters"><text>Возвращающиеся охотники</text></string>
+    <string id="ui_mcm_nemesis_page_returning_ranks"><text>Рост званий</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_shared"><text>Общие правила боссов</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_standard"><text>Обычные боссы</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_emission"><text>Босс выброса</text></string>
+    <string id="ui_mcm_nemesis_page_bosses_thunder"><text>Громовой босс</text></string>
+    <string id="ui_mcm_nemesis_page_eye_signs"><text>Знаки перед охотой</text></string>
+    <string id="ui_mcm_nemesis_page_eye_mark"><text>Метка</text></string>
+    <string id="ui_mcm_nemesis_page_eye_targeting"><text>Целевая территория</text></string>
+    <string id="ui_mcm_nemesis_head_cloak"><text>Маскировка</text></string>
+    <string id="ui_mcm_nemesis_head_silence"><text>Тишина перед предупреждением</text></string>
+    <string id="ui_mcm_nemesis_head_presence"><text>Сердцебиение и гул</text></string>
+    <string id="ui_mcm_nemesis_layout_note"><text>Настроек перенесено в новое меню: %s (%s).</text></string>
 </string_table>

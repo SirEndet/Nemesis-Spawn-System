@@ -95,7 +95,9 @@ local function remove_old_file(f)
     if not on_disk then return end
     local path = nemesis_engine.full_path("$game_config$", OLD_FILE)   -- full_path: nemesis_engine, a file's path under an engine root
     local removed = false
-    -- src: lua os (os.remove)
+    -- src: lua os (os.remove). Anomaly's Lua has no os.remove (round 202, found by the log's
+    -- keeping aside: "attempt to call field 'remove'"), so in game this fails in its pcall and the
+    -- old file is emptied below, the path that runs; the call stays for a Lua that has it.
     if path then removed = pcall(function() assert(os.remove(path)) end) end
     local how = "removed"
     if not removed then

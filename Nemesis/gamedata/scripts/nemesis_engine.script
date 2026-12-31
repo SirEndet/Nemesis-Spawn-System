@@ -1,7 +1,8 @@
 -- Nemesis Engine: the one doorway to the game engine and xlibs (made in round 109).
 -- Used by: every other Nemesis script (vertices, objects, health, names, removal, time, effects).
--- Uses: xlibs (xcombat, xobject, xcreature, xsquad, xlevel), Anomaly's _g.script (save_var,
--- alife_create, alife_release, IsStalker, IsMonster), the engine (level, alife, game objects),
+-- Uses: xlibs (xcombat, xobject, xcreature, xsquad, xlevel, xsmart), Anomaly's _g.script (save_var,
+-- alife_create, alife_release, IsStalker, IsMonster) and game_relations.script, the engine
+-- (level, alife, game objects),
 -- nemesis_state (member), nemesis_utils (log_tag).
 -- The one doorway to the game engine and xlibs for everything the mod's scripts share: level
 -- vertices and the indoor test, files and ini sections, game and server objects, alive and
@@ -14,8 +15,10 @@
 --
 -- What stays outside: plain reads on a game object the caller already holds (obj:position(),
 -- obj:id(), npc:see(enemy) inside a pcall the caller owns) and the AI levers that are part of a
--- feature (the chase's planner, xcombat cover searches). The other mods the mod talks to have
--- their own doorway, nemesis_compat. The full list of engine calls, with their owner, is in
+-- feature (the chase's planner, cover claims). xlibs' cover and lane finders and its check for an
+-- enemy squad at a base are called here, because xlibs renames them from version to version (rounds
+-- 213, 214). The other mods the mod talks to
+-- have their own doorway, nemesis_compat. The full list of engine calls, with their owner, is in
 -- Documents/Phase 0/Phase0_3a_call_inventory.md.
 --
 -- Every script calls these here; the older names that only passed calls on to them (in
@@ -85,7 +88,7 @@ local RQ_STATIC = 2   -- rqtStatic (xray-monolith xr_collide_defs.h): level geom
 -- NPCs or objects), y metres above both ends: true / false, nil when this xlibs has no such ray.
 -- Through xlibs' clearance ray (xcombat.is_line_blocked: one ray_pick, as get_enclosure's; a hit
 -- in its last metre counts as clear). For the emission boss's raycast burst, which finds a
--- building's doors (nemesis_emission, round 132).
+-- building's doors (nemesis_emission, round 132), and Phantom's cover (nemesis_legend_powers).
 function line_blocked(a, b, y)
     if not (a and b and xcombat and xcombat.is_line_blocked) then return nil end
     local r = nil
@@ -154,6 +157,131 @@ end
 -- Distance between two positions on the ground (height left out: a ghost floats 1 m up, a
 -- door sits on a step).
 function flat_dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+
+---------------------------------------------------------------------------
+-- xlibs' cover and lane finders (round 213)
+---------------------------------------------------------------------------
+-- xlibs 1.10.0 took the old finders away for get_best_cover, get_quick_cover and find_free_lane,
+-- and its author's code for 1.10.2 renames the first two again (find_good_cover, find_any_cover).
+-- Each job takes the first of its names this xlibs has. No other script names a finder, and none
+-- is required: without one there is no cover or lane, and the hunter does without.
+local FINDER_NAMES = {                      -- per job, xlibs' xcombat names, the newest first
+    good_cover = { "find_good_cover", "get_best_cover" },   -- hides him well: a retreat
+    any_cover = { "find_any_cover", "get_quick_cover" },    -- hides him at least partly: Phantom
+    free_lane = { "find_free_lane" },                       -- a clear run: a retreat, a flank
+}
+local finder_of = {}                        -- job -> xlibs' function, false for none; looked up once a session
+
+-- job's finder in this xlibs (the first of its FINDER_NAMES there is), or false.
+local function finder(job)
+    local found = finder_of[job]
+    if found ~= nil then return found end
+    found = false
+    for _, name in ipairs(FINDER_NAMES[job]) do
+        if not found and xcombat and xcombat[name] then found = xcombat[name] end
+    end
+    finder_of[job] = found
+    return found
+end
+
+-- What job's finder returns for these arguments: a level vertex, or nil (no finder in this xlibs,
+-- nothing found, or it raised an error).
+local function find_with(job, ...)
+    local find = finder(job)
+    if not find then return nil end
+    -- src: xlibs xcombat.script (the function FINDER_NAMES names for job)
+    local ran, vid = pcall(find, ...)
+    if not ran then return nil end
+    return vid
+end
+
+-- A cover near npc that hides him well from threat_pos: its vertex, or nil. opts as xlibs takes
+-- them: radius, radius_far, max_dist, give_ground, search_pos, owner_id. It claims nothing: the
+-- caller reserves what it takes.
+function good_cover(npc, threat_pos, opts)
+    return find_with("good_cover", npc, threat_pos, opts)
+end
+
+-- The same for any cover that hides him at least partly from threat_pos.
+function any_cover(npc, threat_pos, opts)
+    return find_with("any_cover", npc, threat_pos, opts)
+end
+
+-- The end vertex of a clear running lane of distance_m from npc, on the heading nearest dir: fanned
+-- in arc_deg steps up to max_spread_deg to either side; xlibs gives a shorter lane when no full one
+-- is clear. nil: none.
+function free_lane(npc, dir, distance_m, arc_deg, max_spread_deg)
+    return find_with("free_lane", npc, dir, distance_m, arc_deg, max_spread_deg)
+end
+
+---------------------------------------------------------------------------
+-- xlibs' check for an enemy squad at a base (round 214)
+---------------------------------------------------------------------------
+-- xlibs 1.10.1 (the newest release) has xsmart.has_enemy_squad; its main branch replaces it with
+-- xsmart.has_creatures (30 December 2026). The answer here is 1.10.1's, whichever is there.
+local ENEMY_STATIONED = { enemy = true }    -- has_creatures' question: is an enemy stalker squad stationed
+-- 1.10.1 also counts a squad of the plain "monster" faction as an enemy: the game has that community.
+-- It has none for the other mutant factions (monster_predatory_day and the rest), which therefore
+-- read as neutral (engine level_script.cpp community_relation, character_community.cpp relation).
+-- has_creatures calls every mutant squad a mutant and none an enemy, so the plain ones are looked
+-- for by name.
+local PLAIN_MUTANT_FACTION = "monster"
+
+-- 1.10.1's answer from the newer xlibs: an enemy stalker squad stationed at smart_id, or a plain
+-- mutant one that community counts as an enemy.
+local function enemy_by_creatures(smart_id, community)
+    -- src: xlibs xsmart.script (xsmart.has_creatures)
+    if xsmart.has_creatures(smart_id, community, ENEMY_STATIONED) then return true end
+    -- src: xlibs xsmart.script (xsmart.iterate_stationed_squads)
+    for squad in xsmart.iterate_stationed_squads(smart_id) do
+        -- src: anomaly game_relations.script (game_relations.is_factions_enemies)
+        if squad.player_id == PLAIN_MUTANT_FACTION and game_relations.is_factions_enemies(community, squad.player_id) then return true end
+    end
+    return false
+end
+
+local base_check = nil                      -- the check this xlibs allows, false for none; looked up once a session
+local base_check_error_logged = false
+
+-- The check this xlibs allows: its own has_enemy_squad, else the one through has_creatures, else false.
+local function enemy_check()
+    if base_check ~= nil then return base_check end
+    base_check = false
+    if xsmart and xsmart.has_enemy_squad then
+        base_check = xsmart.has_enemy_squad   -- src: xlibs xsmart.script (xsmart.has_enemy_squad)
+    elseif xsmart and xsmart.has_creatures then
+        base_check = enemy_by_creatures
+    end
+    return base_check
+end
+
+-- Whether an enemy of community (a faction id) has a squad stationed at smart terrain smart_id:
+-- true, false, or nil when it can't be told (this xlibs has neither function, or it raised an
+-- error: one Debug line a session through log_tag, nemesis_utils). For: a friendly base keeps the
+-- hunts off you (nemesis_spawn friendly_base).
+function enemy_at_base(smart_id, community)
+    local check = enemy_check()
+    if not check then return nil end
+    local ran, hostile = pcall(check, smart_id, community)
+    if ran then return hostile and true or false end
+    if not base_check_error_logged then
+        base_check_error_logged = true
+        nemesis_utils.log_tag("ENGINE", "Nemesis: xlibs' check for an enemy squad at a base raised an error: %s", tostring(hostile))   -- log_tag: nemesis_utils, the tagged logger
+    end
+    return nil
+end
+
+-- What this xlibs has no function for (the finders' jobs, and enemy_at_base), sorted: for the
+-- start-up's Debug line (nemesis_core).
+function missing_finders()
+    local missing = {}
+    for job in pairs(FINDER_NAMES) do
+        if not finder(job) then missing[#missing + 1] = job end
+    end
+    if not enemy_check() then missing[#missing + 1] = "enemy_at_base" end
+    table.sort(missing)
+    return missing
+end
 
 ---------------------------------------------------------------------------
 -- Files and ini sections
@@ -441,6 +569,20 @@ function drain_player_health(share)
     return ok
 end
 
+-- A Legend's radiation aura on you (round 210): amount (0..1) added to your radiation level at
+-- once, as radiated food or a drug does; no suit stops it, anti-radiation items clear it (the
+-- owner's design). The player only. Returns true when it was applied.
+-- Through: the engine's change_radiation (script_game_object_script2.cpp 89, EntityCondition.cpp
+-- 192-195: added to the radiation the next update takes in; a new call the owner OK'd in round 210).
+-- For: a radiation hit can't do it: every suit takes its radiation protection x 0.1 off each hit
+-- (CustomOutfit.cpp, HitThroughArmor), so a 0.04 tick did nothing in a decent suit (his play test).
+function add_player_radiation(amount)
+    local actor = db.actor
+    if not actor or not amount or amount <= 0 then return false end
+    -- src: engine script_game_object_script2.cpp (change_radiation)
+    return pcall(function() actor:change_radiation(amount) end)
+end
+
 -- Invulnerable on or off (a retreating named hunter, the smart cover guard). Ours only.
 function set_invulnerable(o, on)
     if not o then return false end
@@ -477,6 +619,34 @@ function set_rank(s, points)
     if not ours(id_of(s)) then return refuse("rank", s) end
     -- src: engine xrServer_Objects_ALife_Monsters_script4.cpp (set_rank)
     return pcall(function() s:set_rank(points) end)
+end
+
+-- Moves NPC o (one of ours, online) to position pos at once; true when he was moved. Refused,
+-- with the important error, for anything that is not ours.
+-- Through: the engine's set_npc_position (script_game_object2.cpp 392-407: his transform is set
+-- and his path dropped, so his AI plans again from the new spot; the owner's OK, round 204).
+-- Then: the Legend's Blink power (nemesis_legend_powers) puts him on another side of you.
+-- For: Blink, the only lasting move of an NPC the mod makes; it goes through this doorway.
+function move_npc(o, pos)
+    if not (o and pos) then return false end
+    if not ours(id_of(o)) then return refuse("move", o) end
+    -- src: engine script_game_object_script2.cpp (set_npc_position)
+    return pcall(function() o:set_npc_position(pos) end)
+end
+
+-- Returns your psy health (0..1) as plain Anomaly keeps it, or nil when it can't be read. A read
+-- only: writing that property SETS your psy health (round 95), so the mod never writes it.
+-- Through: db.actor's psy_health property (script_game_object_script2.cpp 77; a new read the
+-- owner OK'd in round 204).
+-- Then: the Legend's psy aura (nemesis_legend_powers) keeps you above its floor without GAMMA's
+-- psy rework (with it, that mod's own get_psy_health is used).
+function player_psy_health()
+    local actor = db.actor
+    if not actor then return nil end
+    local value = nil
+    -- src: engine script_game_object_script2.cpp (psy_health)
+    pcall(function() value = actor.psy_health end)
+    return type(value) == "number" and value or nil
 end
 
 local PLAYER_KEYS = { toolkit_reward_count = true, toolkit_reward_last = true }   -- the player's keys we may write

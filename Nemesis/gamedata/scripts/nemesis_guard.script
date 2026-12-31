@@ -250,9 +250,10 @@ function on_actor_hit(actor, amount, dir, who, bone)
 end
 
 -- actor_on_before_death (registered by nemesis_core): killed by a member, or within
--- DEATH_HIT_WINDOW_MS of a member's hit, writes the death record (MCM Reset on death on).
+-- DEATH_HIT_WINDOW_MS of a member's hit, writes the death record, whatever Reset on death says
+-- (the PDA page counts the death since round 198, died_to_hunt below); the halving still
+-- needs the option (apply_death_reset).
 function on_actor_before_death(who_id, flags)
-    if not nemesis_mcm.get_bool("reset_on_death", true) then return end
     if S.phase == "idle" then return end
     local by_hunter = who_id ~= nil and nemesis_state.is_member(who_id)
     if not by_hunter and last_hunter_hit and time_global() - last_hunter_hit <= DEATH_HIT_WINDOW_MS then
@@ -262,7 +263,8 @@ function on_actor_before_death(who_id, flags)
     death_reset_pending = true
     death_at = nemesis_engine.game_seconds()   -- game_seconds: nemesis_engine, in-game seconds (survive a load)
     write_death(true, death_at, S.cycle)
-    dbg("Nemesis: killed by a hunter at cycle %s. The next loaded save has its escalation halved.", tostring(S.cycle))
+    dbg("Nemesis: killed by a hunter at cycle %s.%s", tostring(S.cycle),
+        nemesis_mcm.get_bool("reset_on_death", true) and " The next loaded save has its escalation halved." or "")
 end
 
 -- Every game start/load, after the save is read. A pending death is always cleared here, so it
@@ -280,6 +282,8 @@ function apply_death_reset()
         dbg("Nemesis: a death record from game time %s, but this save is later (%s): not halved.", tostring(at), tostring(now))
         return
     end
+    -- This save is from before your death to a hunt: it learns of it (the PDA page's count, round 198).
+    nemesis_events.emit("died_to_hunt")   -- emit: nemesis_events, every listener of the event
     if not nemesis_mcm.get_bool("reset_on_death", true) then return end
     -- Halved, not reset (user design): a long run keeps half of what it built up.
     local before = S.cycle or 1

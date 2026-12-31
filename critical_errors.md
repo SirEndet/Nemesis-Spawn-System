@@ -17,7 +17,7 @@ An error is important when it may lead to a crash or a broken save, or breaks so
 | A8 | `nemesis_emission` | squad section ... not found (squad_descr_nemesis_emission.ltx is not loaded) | as A7, the emission boss's squads |
 | A12 | `nemesis_guard` | safe_release_manager not reachable (...), release guard is OFF | another mod may then release a living hunt member mid-hunt, and the mod keeps working with an object that is gone |
 | A13 | `nemesis_events` | ... listener '...' failed: ... | a code error in a part of the mod; on saving or loading it means that part's save data was not written or read |
-| A16 | `nemesis_core` | xlibs 1.9.0 or newer is required (missing: ...). The mod is off | xlibs is missing or too old: Nemesis stays off |
+| A16 | `nemesis_core` | xlibs 1.10.0 or newer is required (missing: ...). The mod is off | xlibs is missing or too old: Nemesis stays off |
 | A17 | `nemesis_engine` | refused to ... on ... (id ...): not one of ours | the mod tried to change an object that is not its own (another mod's or the game's NPC): refused, so nothing is harmed, but it is a bug worth a report |
 | A18 | `nemesis_engine` | refused to create a squad of section ... / refused to spawn ...: not one of ours | as A17, for something created |
 

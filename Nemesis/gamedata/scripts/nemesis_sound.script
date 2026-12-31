@@ -613,8 +613,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: the sound section of the General page
 ---------------------------------------------------------------------------
--- nemesis_mcm puts it on the General page where it always was, so every slider keeps its saved
--- path ("nemesis/general/<id>"). The Lightning strike volume belongs to the emission boss's
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/general/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. The Lightning strike volume belongs to the emission boss's
 -- arrival; it sits here with the other volumes.
 -- Returns the section's menu rows (MCM's own table format). Called by nemesis_mcm when it builds
 -- the menu, never at load.

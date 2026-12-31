@@ -297,6 +297,14 @@ local function on_member_added(id, named, name)
     set_cone(nemesis_state.member(id), h)
 end
 
+-- Returns a new Legend's power, rolled once (round 204: legend_power_pick, the Legend powers
+-- module), or nil with powers off or without that module.
+local function pick_power()
+    local power = nemesis_events.ask("legend_power_pick")   -- ask: nemesis_events, the first module's answer, or nil
+    if type(power) == "string" and power ~= "" then return power end
+    return nil
+end
+
 -- A named hunter breaks off (member_broke_off). Kept for a later hunt when your hit did it; at
 -- the top rank he waits as a Legend instead.
 local function on_broke_off(id, r, yours)
@@ -322,8 +330,10 @@ local function on_broke_off(id, r, yours)
         local _, i = find(R.roster, k)
         if i then table.remove(R.roster, i) end
         e.step = STEP_MAX
+        -- His power, rolled once: he keeps it until he dies (owner, round 204).
+        e.power = pick_power()
         R.pool[#R.pool + 1] = e
-        dbg("Nemesis: %s reached the top rank and waits as a Legend.", tostring(full_name(e)))
+        dbg("Nemesis: %s reached the top rank and waits as a Legend (power %s).", tostring(full_name(e)), tostring(e.power or "none"))
     else
         dbg("Nemesis: %s is kept for a later hunt (step %s, %s return(s)).", tostring(full_name(e)), tostring(e.step), tostring(e.returns))
     end
@@ -373,6 +383,8 @@ end
 -- rules (he fights to the death, his first shots miss, his stash), with his own name and look and
 -- no sneak (he comes straight for you).
 local function make_legend(id)
+    local record = nemesis_state.member(id)   -- member: nemesis_state, his member record
+    local handed = record and record.name and R.handed[record.name]
     S.boss_id = id
     S.boss_hunt = true
     S.last_boss_day = math.floor(nemesis_engine.game_seconds() / 86400)   -- one boss a day (nemesis_boss)
@@ -382,6 +394,15 @@ local function make_legend(id)
     S.boss_look = nil
     S.dread_next = time_global() + 20000
     dbg("Nemesis: '%s' is the boss of this hunt: a Legend.", tostring(nemesis_state.name_of(id)))   -- name_of: nemesis_state, a member's name
+    -- His power, on a new arrival and on a follow to another map alike (the Legend powers, round
+    -- 204): the one kept with his entry while he waits (a follow after a load finds it there), or
+    -- the Testing Legend's own.
+    local power = handed and handed.power
+    if not power and handed then
+        local waiting = find(R.pool, key(handed.fi, handed.li))
+        power = waiting and waiting.power
+    end
+    nemesis_events.emit("legend_power_on", id, power)   -- emit: nemesis_events, every listener of the event
 end
 
 -- Whether a Legend may come now, and why not (for the log).
@@ -401,7 +422,11 @@ end
 -- Legend e comes for you alone. Returns true when he is in the world.
 -- e.test: the Testing Legend (no name indexes, never in the pool or the save).
 local function spawn_legend(e)
-    local h = { fi = e.fi, li = e.li, f = e.f, step = STEP_MAX, returns = e.returns, map = e.map, role = "legend", committed = true, test = e.test }
+    -- A Legend waiting from a save before round 204 has no power yet: it is rolled now and kept.
+    -- The Testing Legend rolls one each time (he is never kept).
+    if e.test or not e.power then e.power = pick_power() end
+    local h = { fi = e.fi, li = e.li, f = e.f, step = STEP_MAX, returns = e.returns, map = e.map, role = "legend", committed = true, test = e.test,
+                power = e.power }
     local name = full_name(h)
     if not name then return false end
     R.handed[name] = h
@@ -416,6 +441,11 @@ local function spawn_legend(e)
     end
     nemesis_fx.play_retreat_fx(pos)   -- play_retreat_fx: nemesis_fx, the teleport burst and sound
     local line = own_line("legend", 6, h)
+    -- "I come with new powers" (owner, round 204): his power's own line after his arrival line.
+    local power_line = h.power and nemesis_events.ask("legend_power_line", h.power)
+    if line and type(power_line) == "string" and power_line ~= "" then
+        line = line .. " " .. nemesis_lines.fill_line(power_line, full_name(h))   -- fill_line: nemesis_lines, the usual placeholders
+    end
     if line then nemesis_lines.boss_news(line) end   -- boss_news: nemesis_lines, his message with his portrait
     return true
 end
@@ -459,7 +489,9 @@ local function legend_tick()
             return
         end
         dbg("Nemesis: Force the next hunt: no %s Legend is waiting; the Testing Legend comes instead.", tostring(faction))
-        if not spawn_legend({ test = true, f = faction, returns = 0 }) then dbg("Nemesis: Force the next hunt: no spot for the Legend yet.") end
+        -- His returns as a real Legend's (five, Experienced to Legend), so his lines read right
+        -- ("0 times I came back" in the owner's play test of round 209; changed in round 210).
+        if not spawn_legend({ test = true, f = faction, returns = STEP_MAX - 1 }) then dbg("Nemesis: Force the next hunt: no spot for the Legend yet.") end
         return
     end
     if now_one then
@@ -524,11 +556,12 @@ end
 ---------------------------------------------------------------------------
 -- Save and load
 ---------------------------------------------------------------------------
--- Returns list as one string: "fi,li,f,step,returns,map,at|...".
+-- Returns list as one string: "fi,li,f,step,returns,map,at,power|..." (power: a Legend's, empty
+-- for the others; the eighth field is new in round 204).
 local function pack(list)
     local out = {}
     for _, e in ipairs(list) do
-        out[#out + 1] = table.concat({ e.fi, e.li, e.f, e.step, e.returns, e.map or "", e.at or "" }, ",")
+        out[#out + 1] = table.concat({ e.fi, e.li, e.f, e.step, e.returns, e.map or "", e.at or "", e.power or "" }, ",")
     end
     return table.concat(out, "|")
 end
@@ -541,8 +574,11 @@ local function unpack_list(str)
         for v in string.gmatch(item .. ",", "([^,]*),") do p[#p + 1] = v end
         local fi, li, step, returns = tonumber(p[1]), tonumber(p[2]), tonumber(p[4]), tonumber(p[5])
         if fi and li and step and returns and (p[3] == "monolith" or p[3] == "isg" or p[3] == "army") then
+            -- A save before round 204 has no eighth field: no power yet (rolled when he comes).
+            local power = p[8]
+            if not (power and power:match("^[%a_]+$")) then power = nil end
             list[#list + 1] = { fi = fi, li = li, f = p[3], step = step, returns = returns,
-                                map = p[6] ~= "" and p[6] or nil, at = tonumber(p[7]) }
+                                map = p[6] ~= "" and p[6] or nil, at = tonumber(p[7]), power = power }
         end
     end
     return list
@@ -582,6 +618,7 @@ local function on_loaded(mdata)
         if (e.step or 1) + 1 >= STEP_MAX then
             table.remove(R.roster, index)
             e.step = STEP_MAX
+            e.power = e.power or pick_power()
             R.pool[#R.pool + 1] = e
         end
     end
@@ -735,6 +772,24 @@ function on_game_start()
         return nil
     end, 10)
     answer("menu_page", function() return last_page() end)
+    -- A Legend leaves a body wherever and however he dies (owner, round 209: "They die"): asked by
+    -- nemesis_damage (no death mask, shown before a hit that may kill him) and nemesis_core (his
+    -- death keeps the body).
+    answer("leaves_body", function(id)
+        local record = id and nemesis_state.member(id)   -- member: nemesis_state, his member record
+        local handed = record and record.name and R.handed[record.name]
+        if handed and handed.role == "legend" then return true end
+        return nil
+    end)
+    -- returning_counts (asked by nemesis_stats for the PDA page since round 198): the hunters kept for a
+    -- return per faction, the Legends waiting, and the names retired of all of them.
+    answer("returning_counts", function()
+        if not R then return nil end
+        local kept = { monolith = 0, isg = 0, army = 0 }
+        for _, e in ipairs(R.roster) do kept[e.f] = (kept[e.f] or 0) + 1 end
+        return { monolith = kept.monolith, isg = kept.isg, army = kept.army, legends = #R.pool,
+                 retired = R.retired_n or 0, total = names_total() }
+    end)
     -- Force the next hunt's three choices (round 162): a returning leader in the next hunt, a
     -- Legend now, or the Legends' roll now (legend_tick does the last two on its next run).
     answer("force", function(kind)
@@ -776,8 +831,9 @@ end
 ---------------------------------------------------------------------------
 -- Settings: this script declares The Returning's page (round 161; the owner: a main tab of its own)
 ---------------------------------------------------------------------------
--- nemesis_mcm puts the menu together from the scripts that own its pages and saves every value
--- under "nemesis/returning/<id>". Labels and tooltips come from ui_mcm_nemesis_<id> (this
+-- nemesis_mcm places these options in the menu by its layout (LAYOUT, round 198: tabs and pages) and
+-- carries each value saved under "nemesis/returning/<id>" up to 1.0.3 to its new place, once, so nothing a player
+-- set is lost. Labels and tooltips come from ui_mcm_nemesis_<id> (this
 -- module's configs/text/<language>/ui_mcm_nemesis_returning.xml). The Rank effects choice is shown
 -- only with AlifeTactics installed (the owner: without it ours are used). mcm_presets: this page's
 -- share of Easy, Medium and Hard, made by the round 113 rule (Easy 20 % easier rounded down, Hard
